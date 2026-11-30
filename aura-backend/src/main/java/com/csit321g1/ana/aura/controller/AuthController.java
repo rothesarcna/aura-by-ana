@@ -21,7 +21,6 @@ public class AuthController {
                                     @RequestParam(required = false) String adviserCode) {
         try {
             User savedUser = userService.registerStudent(user, adviserCode);
-            savedUser.setPassword(null); // Do not send password back to frontend
             return ResponseEntity.ok(savedUser);
         } catch (RuntimeException e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
@@ -35,7 +34,7 @@ public class AuthController {
             String password = loginData.get("password");
             
             User user = userService.loginStudent(identifier, password);
-            user.setPassword(null); // Do not send password back in session
+
             return ResponseEntity.ok(user);
         } catch (RuntimeException e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
