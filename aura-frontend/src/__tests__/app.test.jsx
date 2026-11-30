@@ -261,9 +261,11 @@ describe("layout: header + sidebar", () => {
     for (const name of ["Home — My Projects", "Settings", "Account", "Help & Guide"]) {
       expect(screen.getByRole("link", { name })).toBeInTheDocument();
     }
-    expect(screen.getByText("v1.1")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Create New Project" })).toBeInTheDocument();
-  });
+    expect(
+      screen.getByRole("img", { name: "AURA Logo" })
+    ).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Create New Project" })).toBeInTheDocument();
+      });
 
   it("an open project shows the project sidebar groups and header details", async () => {
     openApp("/dashboard/overview");
