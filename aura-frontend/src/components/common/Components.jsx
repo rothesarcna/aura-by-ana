@@ -38,6 +38,74 @@ const successful = (result) =>
   result !== null && result !== false;
 
 /* ==========================================
+   AUTOMATIC SECTION PROGRESS
+========================================== */
+
+const safeCount = (value) => {
+  const number = Number(value);
+
+  return Number.isFinite(number)
+    ? Math.max(0, Math.trunc(number))
+    : 0;
+};
+
+function SectionProgress({ component }) {
+  const progress = Math.min(
+    100,
+    safeCount(component.progress)
+  );
+
+  const total = safeCount(
+    component.totalTaskCount
+  );
+
+  const completed = safeCount(
+    component.completedTaskCount
+  );
+
+  const remaining = safeCount(
+    component.openTaskCount
+  );
+
+  return (
+    <div style={{ display: "grid", gap: "6px" }}>
+      <ProgressBar value={progress} />
+
+      <small className="muted">
+        {completed} of {total} tasks completed
+      </small>
+
+      {remaining > 0 && (
+        <small className="muted">
+          {remaining} remaining
+        </small>
+      )}
+
+      {total === 0 &&
+        component.status !== "Approved" && (
+          <small className="muted">
+            No tasks yet
+          </small>
+        )}
+
+      {total === 0 &&
+        component.status === "Approved" && (
+          <small className="muted">
+            Approved section
+          </small>
+        )}
+
+      {component.approvalConflict && (
+        <small className="danger" role="status">
+          Approved with unfinished tasks
+        </small>
+      )}
+    </div>
+  );
+}
+
+
+/* ==========================================
    COMPONENT WORKSPACE
 ========================================== */
 
@@ -426,11 +494,7 @@ export default function Components({ view }) {
                             minWidth: 120,
                           }}
                         >
-                          <ProgressBar
-                            value={
-                              component.progress || 0
-                            }
-                          />
+                          <SectionProgress component={component} />
                         </td>
 
                         <td>
@@ -595,15 +659,13 @@ export default function Components({ view }) {
         )
       );
 
-    const completedTasks =
-      connectedTasks.filter(
-        (task) =>
-          task.status === "Done"
-      ).length;
+    const completedTasks = safeCount(
+      component.completedTaskCount
+    );
 
-    const openTasks =
-      connectedTasks.length -
-      completedTasks;
+    const openTasks = safeCount(
+      component.openTaskCount
+    );
 
     return (
       <>
@@ -714,11 +776,7 @@ export default function Components({ view }) {
               <dt>Progress</dt>
 
               <dd>
-                <ProgressBar
-                  value={
-                    component.progress || 0
-                  }
-                />
+                <SectionProgress component={component} />
               </dd>
             </div>
           </dl>
@@ -953,11 +1011,7 @@ export default function Components({ view }) {
                       </small>
                     )}
 
-                    <ProgressBar
-                      value={
-                        component.progress || 0
-                      }
-                    />
+                    <SectionProgress component={component} />
                   </Link>
                 ))}
               </div>

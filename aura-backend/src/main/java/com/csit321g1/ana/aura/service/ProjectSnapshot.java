@@ -54,6 +54,9 @@ public class ProjectSnapshot {
     private final Map<Long, List<RevisionTask>>
             tasksByMember;
 
+    private final Map<Long, List<RevisionTask>>
+            tasksByComponent;
+
     private final Map<Long, List<ProjectComponent>>
             componentsByOwner;
 
@@ -80,27 +83,27 @@ public class ProjectSnapshot {
 
         allMembers.forEach(member ->
                 memberById.put(
-                    member.getId(),
-                    member
+                        member.getId(),
+                        member
                 )
         );
 
         allComponents.forEach(component ->
                 componentById.put(
-                    component.getId(),
-                    component
+                        component.getId(),
+                        component
                 )
         );
 
-        // Working views exclude archived components.
+        // Working views exclude archived sections.
         this.components = allComponents.stream()
                 .filter(c -> !c.isArchived())
                 .collect(Collectors.toList());
 
         this.feedback = allFeedback.stream()
                 .filter(f ->
-                    f.getComponent_id() != null
-                    && !f.getComponent_id().isArchived()
+                        f.getComponent_id() != null
+                        && !f.getComponent_id().isArchived()
                 )
                 .collect(Collectors.toList());
 
@@ -116,12 +119,21 @@ public class ProjectSnapshot {
             }
         }
 
-        // Exclude archived tasks and sections.
+        // Only active tasks belonging to active
+        // project sections contribute to progress.
         this.tasks = unarchivedTasks.stream()
                 .filter(t ->
-                    !t.isArchived()
-                    && t.getComponent_id() != null
-                    && !t.getComponent_id().isArchived()
+                        !t.isArchived()
+                        && t.getComponent_id() != null
+                        && !t.getComponent_id().isArchived()
+                        && t.getProject() != null
+                        && Objects.equals(
+                                t.getProject().getId(),
+                                project.getId()
+                        )
+                        && componentById.containsKey(
+                                t.getComponent_id().getId()
+                        )
                 )
                 .collect(Collectors.toList());
 
@@ -129,44 +141,53 @@ public class ProjectSnapshot {
         this.tasksByFeedback = this.tasks.stream()
                 .filter(t -> t.getFeedback_id() != null)
                 .collect(
-                    Collectors.groupingBy(
-                        t -> t.getFeedback_id().getId()
-                    )
+                        Collectors.groupingBy(
+                                t -> t.getFeedback_id().getId()
+                        )
                 );
 
         // Index member assignments.
         this.tasksByMember = this.tasks.stream()
                 .filter(t -> t.getAssignee_id() != null)
                 .collect(
-                    Collectors.groupingBy(
-                        t -> t.getAssignee_id().getId()
-                    )
+                        Collectors.groupingBy(
+                                t -> t.getAssignee_id().getId()
+                        )
+                );
+
+        // Index all section-linked tasks.
+        // Includes both general and feedback-linked tasks.
+        this.tasksByComponent = this.tasks.stream()
+                .collect(
+                        Collectors.groupingBy(
+                                t -> t.getComponent_id().getId()
+                        )
                 );
 
         // Index component ownership.
         this.componentsByOwner = this.components.stream()
                 .filter(c -> c.getOwner_id() != null)
                 .collect(
-                    Collectors.groupingBy(
-                        c -> c.getOwner_id().getId()
-                    )
+                        Collectors.groupingBy(
+                                c -> c.getOwner_id().getId()
+                        )
                 );
 
         // Index feedback replies.
         this.repliesByFeedback = allReplies.stream()
                 .collect(
-                    Collectors.groupingBy(
-                        r -> r.getFeedback().getId(),
-                        Collectors.mapping(
-                            r -> new ReplyResponse(
-                                r.getId(),
-                                r.getAuthorName(),
-                                r.getText(),
-                                r.getCreatedAt()
-                            ),
-                            Collectors.toList()
+                        Collectors.groupingBy(
+                                r -> r.getFeedback().getId(),
+                                Collectors.mapping(
+                                        r -> new ReplyResponse(
+                                                r.getId(),
+                                                r.getAuthorName(),
+                                                r.getText(),
+                                                r.getCreatedAt()
+                                        ),
+                                        Collectors.toList()
+                                )
                         )
-                    )
                 );
     }
 
@@ -204,6 +225,7 @@ public class ProjectSnapshot {
     public List<RevisionTask> tasksOf(
             Long feedbackId
     ) {
+
         return tasksByFeedback.getOrDefault(
                 feedbackId,
                 List.of()
@@ -213,8 +235,19 @@ public class ProjectSnapshot {
     public List<RevisionTask> tasksOfMember(
             Long memberId
     ) {
+
         return tasksByMember.getOrDefault(
                 memberId,
+                List.of()
+        );
+    }
+
+    public List<RevisionTask> tasksOfComponent(
+            Long componentId
+    ) {
+
+        return tasksByComponent.getOrDefault(
+                componentId,
                 List.of()
         );
     }
@@ -222,6 +255,7 @@ public class ProjectSnapshot {
     public List<ProjectComponent> componentsOfMember(
             Long memberId
     ) {
+
         return componentsByOwner.getOrDefault(
                 memberId,
                 List.of()
@@ -229,8 +263,104 @@ public class ProjectSnapshot {
     }
 
     // ==========================================
-    // PROJECT PROGRESS
+    // CENTRALIZED PROGRESS CALCULATIONS
     // ==========================================
+
+    public static int completionPercentage(
+            long completed,
+            long total
+    ) {
+
+        if (total <= 0) {
+            return 0;
+        }
+
+        long safeCompleted = Math.max(
+                0,
+                Math.min(completed, total)
+        );
+
+        return (int) Math.round(
+                safeCompleted * 100.0 / total
+        );
+    }
+
+    public int componentTaskCount(
+            Long componentId
+    ) {
+
+        return tasksOfComponent(componentId).size();
+    }
+
+    public int componentCompletedTaskCount(
+            Long componentId
+    ) {
+
+        return (int) tasksOfComponent(componentId)
+                .stream()
+                .filter(t ->
+                        t.getStatus() == TaskStatus.DONE
+                )
+                .count();
+    }
+
+    public int componentOpenTaskCount(
+            Long componentId
+    ) {
+
+        return componentTaskCount(componentId)
+                - componentCompletedTaskCount(componentId);
+    }
+
+    public boolean hasUnfinishedTasks(
+            Long componentId
+    ) {
+
+        return componentOpenTaskCount(componentId) > 0;
+    }
+
+    public boolean hasApprovalConflict(
+            ProjectComponent component
+    ) {
+
+        return component != null
+                && !component.isArchived()
+                && component.getStatus() == WorkStatus.APPROVED
+                && hasUnfinishedTasks(component.getId());
+    }
+
+    public int componentProgress(
+            ProjectComponent component
+    ) {
+
+        if (component == null || component.isArchived()) {
+            return 0;
+        }
+
+        int total = componentTaskCount(
+                component.getId()
+        );
+
+        int completed = componentCompletedTaskCount(
+                component.getId()
+        );
+
+        // An approved deliverable without tracked
+        // tasks is considered completed.
+        if (total == 0) {
+
+            return component.getStatus() == WorkStatus.APPROVED
+                    ? 100
+                    : 0;
+        }
+
+        // When tasks exist, actual completion is
+        // authoritative, even for approved sections.
+        return completionPercentage(
+                completed,
+                total
+        );
+    }
 
     public int overallProgress() {
 
@@ -238,15 +368,27 @@ public class ProjectSnapshot {
             return 0;
         }
 
-        // Existing component progress calculation.
-        // Automatic section progress is FIX-004.
+        // Each active project section has equal weight.
+        // Never read the legacy manual progress column.
         return (int) Math.round(
                 components.stream()
-                    .mapToInt(
-                        ProjectComponent::getProgress
-                    )
-                    .average()
-                    .orElse(0)
+                        .mapToInt(this::componentProgress)
+                        .average()
+                        .orElse(0)
+        );
+    }
+
+    public int overallTaskCompletionRate() {
+
+        long completed = tasks.stream()
+                .filter(t ->
+                        t.getStatus() == TaskStatus.DONE
+                )
+                .count();
+
+        return completionPercentage(
+                completed,
+                tasks.size()
         );
     }
 
@@ -257,6 +399,7 @@ public class ProjectSnapshot {
     public boolean isComponentOverdue(
             ProjectComponent c
     ) {
+
         return c.getDueDate() != null
                 && c.getDueDate().isBefore(today)
                 && c.getStatus() != WorkStatus.APPROVED;
@@ -265,6 +408,7 @@ public class ProjectSnapshot {
     public boolean isTaskOverdue(
             RevisionTask t
     ) {
+
         return t.getDueDate() != null
                 && t.getDueDate().isBefore(today)
                 && t.getStatus() != TaskStatus.DONE;
@@ -273,6 +417,7 @@ public class ProjectSnapshot {
     public TaskPriority priorityOf(
             RevisionTask t
     ) {
+
         return t.getPriority() == null
                 ? TaskPriority.MEDIUM
                 : t.getPriority();
@@ -317,6 +462,7 @@ public class ProjectSnapshot {
     public String componentName(
             Long componentId
     ) {
+
         ProjectComponent c =
                 componentById.get(componentId);
 
@@ -328,26 +474,25 @@ public class ProjectSnapshot {
     private String memberDisplayName(
             ProjectMember member
     ) {
+
         if (member == null) {
             return null;
         }
 
-        // Active registered members use their
-        // current account identity.
         if (member.isActive()
                 && member.getUser() != null) {
 
             return member.getUser().getFullName();
         }
 
-        // Preserve stored names for legacy
-        // and inactive historical memberships.
+        // Preserve historical member identities.
         return member.getName();
     }
 
     private String memberDisplayEmail(
             ProjectMember member
     ) {
+
         if (member.isActive()
                 && member.getUser() != null) {
 
@@ -364,6 +509,7 @@ public class ProjectSnapshot {
     public MemberResponse toMember(
             ProjectMember member
     ) {
+
         List<RevisionTask> assigned =
                 tasksOfMember(member.getId());
 
@@ -371,7 +517,7 @@ public class ProjectSnapshot {
 
         int completed = (int) assigned.stream()
                 .filter(t ->
-                    t.getStatus() == TaskStatus.DONE
+                        t.getStatus() == TaskStatus.DONE
                 )
                 .count();
 
@@ -381,14 +527,13 @@ public class ProjectSnapshot {
 
         int ownedComponents =
                 componentsOfMember(
-                    member.getId()
+                        member.getId()
                 ).size();
 
-        int completionRate = total == 0
-                ? 0
-                : (int) Math.round(
-                    completed * 100.0 / total
-                );
+        int completionRate = completionPercentage(
+                completed,
+                total
+        );
 
         Long userId = member.getUser() == null
                 ? null
@@ -398,8 +543,8 @@ public class ProjectSnapshot {
                 userId != null
                 && project.getOwner() != null
                 && Objects.equals(
-                    userId,
-                    project.getOwner().getId()
+                        userId,
+                        project.getOwner().getId()
                 );
 
         return new MemberResponse(
@@ -425,24 +570,30 @@ public class ProjectSnapshot {
     // COMPONENT RESPONSE
     // ==========================================
 
+
     public ComponentResponse toComponent(
             ProjectComponent c
     ) {
+
         int openFeedback = (int) feedback.stream()
                 .filter(f ->
-                    f.getComponent_id().getId()
-                        .equals(c.getId())
-                    && f.getStatus() == FeedbackStatus.OPEN
+                        Objects.equals(
+                                f.getComponent_id().getId(),
+                                c.getId()
+                        )
+                        && f.getStatus() == FeedbackStatus.OPEN
                 )
                 .count();
 
-        int openTasks = (int) tasks.stream()
-                .filter(t ->
-                    t.getComponent_id().getId()
-                        .equals(c.getId())
-                    && t.getStatus() != TaskStatus.DONE
-                )
-                .count();
+        int totalTasks = componentTaskCount(
+                c.getId()
+        );
+
+        int completedTasks = componentCompletedTaskCount(
+                c.getId()
+        );
+
+        int openTasks = totalTasks - completedTasks;
 
         return new ComponentResponse(
                 c.getId(),
@@ -452,21 +603,33 @@ public class ProjectSnapshot {
                 c.getType(),
                 c.getStatus(),
                 c.getDueDate(),
-                c.getProgress(),
+
+                componentProgress(c),
 
                 c.getOwner_id() == null
-                    ? null
-                    : c.getOwner_id().getId(),
+                        ? null
+                        : c.getOwner_id().getId(),
 
                 memberDisplayName(c.getOwner_id()),
 
                 isComponentOverdue(c),
+
                 openFeedback,
+
                 openTasks,
+
                 c.getCreatedAt(),
-                c.getUpdatedAt()
+
+                c.getUpdatedAt(),
+
+                totalTasks,
+
+                completedTasks,
+
+                hasApprovalConflict(c)
         );
     }
+
 
     // ==========================================
     // FEEDBACK RESPONSE
@@ -475,12 +638,13 @@ public class ProjectSnapshot {
     public FeedbackResponse toFeedback(
             Feedback f
     ) {
+
         List<RevisionTask> linked =
                 tasksOf(f.getId());
 
         int open = (int) linked.stream()
                 .filter(t ->
-                    t.getStatus() != TaskStatus.DONE
+                        t.getStatus() != TaskStatus.DONE
                 )
                 .count();
 
@@ -500,31 +664,31 @@ public class ProjectSnapshot {
                 f.getVersionNumber(),
 
                 f.getPreviousFeedback() == null
-                    ? null
-                    : f.getPreviousFeedback().getId(),
+                        ? null
+                        : f.getPreviousFeedback().getId(),
 
                 newer == null
-                    ? null
-                    : newer.getId(),
+                        ? null
+                        : newer.getId(),
 
                 open,
                 linked.size(),
 
                 f.getRecorded_by_id() == null
-                    ? null
-                    : f.getRecorded_by_id().getFullName(),
+                        ? null
+                        : f.getRecorded_by_id().getFullName(),
 
                 f.getCreatedAt(),
                 f.getResolvedAt(),
 
                 repliesByFeedback.getOrDefault(
-                    f.getId(),
-                    List.of()
+                        f.getId(),
+                        List.of()
                 ),
 
                 f.getClarifiesFeedback() == null
-                    ? null
-                    : f.getClarifiesFeedback().getId(),
+                        ? null
+                        : f.getClarifiesFeedback().getId(),
 
                 conflictsOf(f)
         );
@@ -537,6 +701,7 @@ public class ProjectSnapshot {
     private List<Long> conflictsOf(
             Feedback f
     ) {
+
         if (f.getStatus() != FeedbackStatus.OPEN
                 || f.getType() != FeedbackType.FEEDBACK) {
 
@@ -545,19 +710,19 @@ public class ProjectSnapshot {
 
         return feedback.stream()
                 .filter(other ->
-                    !other.getId().equals(f.getId())
-                    && other.getStatus()
-                        == FeedbackStatus.OPEN
-                    && other.getType()
-                        == FeedbackType.FEEDBACK
-                    && other.getComponent_id().getId()
-                        .equals(
-                            f.getComponent_id().getId()
+                        !other.getId().equals(f.getId())
+                        && other.getStatus()
+                            == FeedbackStatus.OPEN
+                        && other.getType()
+                            == FeedbackType.FEEDBACK
+                        && other.getComponent_id().getId()
+                            .equals(
+                                    f.getComponent_id().getId()
+                            )
+                        && ConflictDetector.conflicts(
+                                f.getText(),
+                                other.getText()
                         )
-                    && ConflictDetector.conflicts(
-                        f.getText(),
-                        other.getText()
-                    )
                 )
                 .map(Feedback::getId)
                 .collect(Collectors.toList());
@@ -570,6 +735,7 @@ public class ProjectSnapshot {
     public TaskResponse toTask(
             RevisionTask t
     ) {
+
         return new TaskResponse(
                 t.getId(),
                 project.getId(),
@@ -577,23 +743,23 @@ public class ProjectSnapshot {
                 t.getComponent_id().getName(),
 
                 t.getFeedback_id() == null
-                    ? null
-                    : t.getFeedback_id().getId(),
+                        ? null
+                        : t.getFeedback_id().getId(),
 
                 t.getFeedback_id() == null
-                    ? null
-                    : Text.snippet(
-                        t.getFeedback_id().getText(),
-                        120
-                    ),
+                        ? null
+                        : Text.snippet(
+                                t.getFeedback_id().getText(),
+                                120
+                        ),
 
                 t.getTitle(),
                 t.getDescription(),
                 t.getStatus(),
 
                 t.getAssignee_id() == null
-                    ? null
-                    : t.getAssignee_id().getId(),
+                        ? null
+                        : t.getAssignee_id().getId(),
 
                 memberDisplayName(t.getAssignee_id()),
 
@@ -615,13 +781,13 @@ public class ProjectSnapshot {
 
         int openTasks = (int) tasks.stream()
                 .filter(t ->
-                    t.getStatus() != TaskStatus.DONE
+                        t.getStatus() != TaskStatus.DONE
                 )
                 .count();
 
         int unresolved = (int) feedback.stream()
                 .filter(f ->
-                    f.getStatus() == FeedbackStatus.OPEN
+                        f.getStatus() == FeedbackStatus.OPEN
                 )
                 .count();
 
@@ -638,8 +804,8 @@ public class ProjectSnapshot {
                 project.getDeadline(),
 
                 project.getStatus() == null
-                    ? WorkStatus.PENDING
-                    : project.getStatus(),
+                        ? WorkStatus.PENDING
+                        : project.getStatus(),
 
                 overallProgress(),
                 components.size(),
@@ -647,12 +813,12 @@ public class ProjectSnapshot {
                 unresolved,
 
                 project.getOwner() == null
-                    ? null
-                    : project.getOwner().getId(),
+                        ? null
+                        : project.getOwner().getId(),
 
                 activeMembers().stream()
-                    .map(this::toMember)
-                    .collect(Collectors.toList()),
+                        .map(this::toMember)
+                        .collect(Collectors.toList()),
 
                 project.getCreatedAt(),
                 project.getUpdatedAt()

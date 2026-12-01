@@ -17,6 +17,17 @@ const COMPONENT_TYPES = [
 const sameId = (a, b) =>
   String(a ?? "") === String(b ?? "");
 
+const safeCount = (value) => {
+  const number = Number(value);
+
+  return Number.isFinite(number)
+    ? Math.max(0, Math.trunc(number))
+    : 0;
+};
+
+const safeProgress = (value) =>
+  Math.min(100, safeCount(value));
+
 export default function ComponentForm({
   initial,
   members = [],
@@ -49,6 +60,13 @@ export default function ComponentForm({
       member.userId
   );
 
+  /* ========================================
+     FORM STATE
+
+     Progress is intentionally excluded.
+     It is calculated by the backend.
+  ======================================== */
+
   const [form, setForm] = useState({
     name: initial?.name ?? "",
     description: initial?.description ?? "",
@@ -59,7 +77,6 @@ export default function ComponentForm({
       : isOwner
         ? ""
         : currentMember?.id || "",
-    progress: initial?.progress ?? 0,
     type: initial?.type ?? "Chapter",
   });
 
@@ -67,6 +84,50 @@ export default function ComponentForm({
   const [saving, setSaving] = useState(false);
 
   const savingRef = useRef(false);
+
+  /* ========================================
+     AUTOMATIC PROGRESS
+
+     Read the latest workspace component
+     instead of storing progress in form state.
+  ======================================== */
+
+  const liveComponent = initial
+    ? context.data?.components?.find(
+        (component) =>
+          sameId(component.id, initial.id)
+      ) || initial
+    : null;
+
+  const progress = safeProgress(
+    liveComponent?.progress
+  );
+
+  const totalTasks = safeCount(
+    liveComponent?.totalTaskCount
+  );
+
+  const completedTasks = safeCount(
+    liveComponent?.completedTaskCount
+  );
+
+  const openTasks = safeCount(
+    liveComponent?.openTaskCount
+  );
+
+  const approvalConflict = Boolean(
+    liveComponent?.approvalConflict
+  );
+
+  const requiresCompletedTasks =
+    form.status === "Approved" ||
+    form.status === "Resubmitted";
+
+  const blockedStatusChange =
+    Boolean(initial) &&
+    form.status !== liveComponent?.status &&
+    requiresCompletedTasks &&
+    openTasks > 0;
 
   /* ========================================
      FORM FIELD MANAGEMENT
@@ -156,20 +217,6 @@ export default function ComponentForm({
       return;
     }
 
-    const progress = Number(form.progress);
-
-    if (
-      !Number.isFinite(progress) ||
-      progress < 0 ||
-      progress > 100
-    ) {
-      setError(
-        "Progress must be between 0 and 100."
-      );
-
-      return;
-    }
-
     if (!COMPONENT_TYPES.includes(form.type)) {
       setError("Choose a valid component type.");
       return;
@@ -177,6 +224,16 @@ export default function ComponentForm({
 
     if (!STATUSES.includes(form.status)) {
       setError("Choose a valid component status.");
+      return;
+    }
+
+    if (blockedStatusChange) {
+      setError(
+        `Complete all ${openTasks} unfinished ${
+          openTasks === 1 ? "task" : "tasks"
+        } before changing the status to ${form.status}.`
+      );
+
       return;
     }
 
@@ -223,26 +280,25 @@ export default function ComponentForm({
     setSaving(true);
 
     try {
+      /*
+       * Send editable metadata only.
+       *
+       * Never submit progress, task counts,
+       * or approval conflict flags.
+       */
+
       const result = await onSave({
-        ...form,
         name,
         description,
-        progress,
+        status: form.status,
+        due: form.due,
+        owner: form.owner,
+        type: form.type,
       });
 
       /*
-       * A null or false result indicates
-       * that the provider rejected the request.
-       *
-       * The provider already exposes the
-       * corresponding server error through
-       * the global workspace error handler.
-       *
-       * Do not create another fallback error.
-       * Otherwise, dismissing the server error
-       * would reveal the hidden local error.
-       *
-       * Preserve all unsaved form values.
+       * The provider handles server errors.
+       * Preserve form values when saving fails.
        */
 
       if (
@@ -252,11 +308,6 @@ export default function ComponentForm({
         return;
       }
     } catch (err) {
-      /*
-       * Unexpected exceptions that escape
-       * the provider are handled locally.
-       */
-
       setError(
         err?.response?.data?.message ||
         err?.response?.data?.error ||
@@ -354,6 +405,10 @@ export default function ComponentForm({
               </option>
             ))}
           </select>
+
+          <small className="muted">
+            Workflow status is separate from task completion.
+          </small>
         </label>
 
         {/* COMPONENT TYPE */}
@@ -405,7 +460,7 @@ export default function ComponentForm({
             disabled={saving || !isOwner}
           >
             <option value="">
-              — Unassigned —
+              Unassigned
             </option>
 
             {form.owner &&
@@ -441,26 +496,101 @@ export default function ComponentForm({
           )}
         </label>
 
-        {/* PROGRESS
+        {/* AUTOMATIC PROGRESS */}
 
-            Manual progress remains temporarily
-            available until FIX-004 introduces
-            automatic task-based progress.
-        */}
+        <div
+          className="full"
+          style={{
+            display: "grid",
+            gap: "8px",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "12px",
+            }}
+          >
+            <strong>Automatic progress</strong>
 
-        <label className="full">
-          Progress ({form.progress}%)
+            <strong>{progress}%</strong>
+          </div>
 
-          <input
-            type="range"
-            min="0"
-            max="100"
-            step="5"
-            value={form.progress}
-            onChange={set("progress")}
-            disabled={saving}
+          <progress
+            value={progress}
+            max={100}
+            aria-label="Automatic section progress"
+            style={{
+              width: "100%",
+              height: "10px",
+            }}
           />
-        </label>
+
+          {initial ? (
+            <>
+              <small className="muted">
+                {completedTasks} of {totalTasks} active
+                tasks completed.
+                {" "}
+                {openTasks} remaining.
+              </small>
+
+              {totalTasks === 0 &&
+                liveComponent?.status !== "Approved" && (
+                  <small className="muted">
+                    No tasks have been added to this section.
+                    Progress will update when tasks are
+                    created and completed.
+                  </small>
+                )}
+
+              {totalTasks === 0 &&
+                liveComponent?.status === "Approved" && (
+                  <small className="muted">
+                    This section is approved and has no
+                    outstanding tasks.
+                  </small>
+                )}
+            </>
+          ) : (
+            <small className="muted">
+              Progress is calculated automatically from
+              completed tasks after the section is created.
+            </small>
+          )}
+
+          <small className="muted">
+            Progress cannot be edited manually.
+          </small>
+        </div>
+
+        {/* HISTORICAL APPROVAL CONFLICT */}
+
+        {approvalConflict && (
+          <div
+            className="alert error full"
+            role="status"
+          >
+            This section is approved but still contains
+            unfinished tasks. Complete the remaining
+            tasks or reopen the section for revision.
+          </div>
+        )}
+
+        {/* STATUS CHANGE VALIDATION */}
+
+        {blockedStatusChange && (
+          <div
+            className="alert error full"
+            role="status"
+          >
+            Complete all {openTasks} unfinished{" "}
+            {openTasks === 1 ? "task" : "tasks"} before
+            changing this section to {form.status}.
+          </div>
+        )}
 
         {/* FORM ACTIONS */}
 
@@ -486,7 +616,10 @@ export default function ComponentForm({
           <button
             type="submit"
             className="btn"
-            disabled={saving}
+            disabled={
+              saving ||
+              blockedStatusChange
+            }
           >
             {saving
               ? "Saving..."

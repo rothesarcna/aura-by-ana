@@ -5,6 +5,7 @@ import com.csit321g1.ana.aura.dto.ComponentDtos.ComponentRequest;
 import com.csit321g1.ana.aura.dto.ComponentDtos.ComponentResponse;
 import com.csit321g1.ana.aura.dto.ComponentDtos.StatusChangeRequest;
 
+import com.csit321g1.ana.aura.exception.BadRequestException;
 import com.csit321g1.ana.aura.exception.ForbiddenException;
 
 import com.csit321g1.ana.aura.model.ComponentType;
@@ -42,6 +43,7 @@ public class ComponentService {
             HistoryService history,
             NotificationService notifications
     ) {
+
         this.components = components;
         this.access = access;
         this.snapshots = snapshots;
@@ -101,28 +103,32 @@ public class ComponentService {
         ProjectComponent c = new ProjectComponent();
 
         c.setProject(ctx.project());
-        c.setName(Text.clean(req.name()));
-        c.setDescription(Text.clean(req.description()));
+
+        c.setName(
+                Text.clean(req.name())
+        );
+
+        c.setDescription(
+                Text.clean(req.description())
+        );
 
         c.setType(
                 req.type() == null
-                    ? ComponentType.OTHER
-                    : req.type()
+                        ? ComponentType.OTHER
+                        : req.type()
         );
 
         c.setDueDate(req.dueDate());
+
         c.setOwner_id(owner);
+
         c.setStatus(status);
 
-        // Automatic progress calculation will
-        // replace manual progress in FIX-004.
-        c.setProgress(
-                status == WorkStatus.APPROVED
-                    ? 100
-                    : req.progress() == null
-                        ? 0
-                        : req.progress()
-        );
+        // The legacy database column is retained.
+        // Client-supplied progress is ignored.
+        // All API progress values are calculated
+        // dynamically through ProjectSnapshot.
+        c.setProgress(0);
 
         c = components.save(c);
 
@@ -131,10 +137,10 @@ public class ComponentService {
                 ctx.user(),
                 HistoryType.COMPONENT,
                 "Added component \""
-                    + c.getName()
-                    + "\" (due "
-                    + c.getDueDate()
-                    + ")"
+                        + c.getName()
+                        + "\" (due "
+                        + c.getDueDate()
+                        + ")"
         )
         .component(c)
         .save();
@@ -168,7 +174,10 @@ public class ComponentService {
                         status
                 );
 
-        Filters.checkRange(dueFrom, dueTo);
+        Filters.checkRange(
+                dueFrom,
+                dueTo
+        );
 
         ProjectSnapshot snap =
                 snapshots.load(ctx.project());
@@ -176,42 +185,42 @@ public class ComponentService {
         return snap.components()
                 .stream()
                 .filter(c ->
-                    wanted == null
-                    || c.getStatus() == wanted
+                        wanted == null
+                        || c.getStatus() == wanted
                 )
                 .filter(c ->
-                    Filters.inRange(
-                        c.getDueDate(),
-                        dueFrom,
-                        dueTo
-                    )
-                )
-                .filter(c ->
-                    ownerId == null
-                    || (
-                        c.getOwner_id() != null
-                        && ownerId.equals(
-                            c.getOwner_id().getId()
+                        Filters.inRange(
+                                c.getDueDate(),
+                                dueFrom,
+                                dueTo
                         )
-                    )
                 )
                 .filter(c ->
-                    Filters.matches(
-                        q,
-                        c.getName(),
-                        c.getDescription()
-                    )
+                        ownerId == null
+                        || (
+                                c.getOwner_id() != null
+                                && ownerId.equals(
+                                        c.getOwner_id().getId()
+                                )
+                        )
+                )
+                .filter(c ->
+                        Filters.matches(
+                                q,
+                                c.getName(),
+                                c.getDescription()
+                        )
                 )
                 .sorted(
-                    Comparator.comparing(
-                        ProjectComponent::getDueDate,
-                        Comparator.nullsLast(
-                            Comparator.naturalOrder()
+                        Comparator.comparing(
+                                ProjectComponent::getDueDate,
+                                Comparator.nullsLast(
+                                        Comparator.naturalOrder()
+                                )
                         )
-                    )
-                    .thenComparing(
-                        ProjectComponent::getId
-                    )
+                        .thenComparing(
+                                ProjectComponent::getId
+                        )
                 )
                 .map(snap::toComponent)
                 .collect(Collectors.toList());
@@ -266,13 +275,14 @@ public class ComponentService {
 
         Long currentOwnerId =
                 currentOwner == null
-                    ? null
-                    : currentOwner.getId();
+                        ? null
+                        : currentOwner.getId();
 
-        ProjectMember newOwner = currentOwner;
+        ProjectMember newOwner =
+                currentOwner;
 
-        // Existing assignments are preserved
-        // unless a different owner is requested.
+        // Preserve existing ownership unless
+        // a different assignment is requested.
         if (!Objects.equals(
                 currentOwnerId,
                 req.ownerId()
@@ -290,18 +300,15 @@ public class ComponentService {
 
         ComponentType newType =
                 req.type() == null
-                    ? c.getType()
-                    : req.type();
-
-        int newProgress =
-                c.getStatus() == WorkStatus.APPROVED
-                    ? 100
-                    : req.progress() == null
-                        ? c.getProgress()
-                        : req.progress();
+                        ? c.getType()
+                        : req.type();
 
         List<String> changes =
                 new ArrayList<>();
+
+        // ======================================
+        // TRACK METADATA CHANGES
+        // ======================================
 
         Text.diff(
                 changes,
@@ -326,20 +333,13 @@ public class ComponentService {
 
         Text.diff(
                 changes,
-                "progress",
-                c.getProgress() + "%",
-                newProgress + "%"
-        );
-
-        Text.diff(
-                changes,
                 "owner",
                 currentOwner == null
-                    ? null
-                    : currentOwner.getName(),
+                        ? null
+                        : currentOwner.getName(),
                 newOwner == null
-                    ? null
-                    : newOwner.getName()
+                        ? null
+                        : newOwner.getName()
         );
 
         Text.diffQuiet(
@@ -349,14 +349,35 @@ public class ComponentService {
                 Text.clean(req.description())
         );
 
-        c.setName(Text.clean(req.name()));
-        c.setDescription(Text.clean(req.description()));
+        // ======================================
+        // APPLY METADATA CHANGES
+        // ======================================
+
+        c.setName(
+                Text.clean(req.name())
+        );
+
+        c.setDescription(
+                Text.clean(req.description())
+        );
+
         c.setType(newType);
+
         c.setDueDate(req.dueDate());
+
         c.setOwner_id(newOwner);
-        c.setProgress(newProgress);
+
+        // Do not modify the legacy progress column.
+        // Existing values remain preserved in MySQL.
+        //
+        // req.progress() is intentionally ignored.
+        // Actual progress comes from revision tasks.
 
         components.save(c);
+
+        // ======================================
+        // RECORD METADATA HISTORY
+        // ======================================
 
         if (!changes.isEmpty()) {
 
@@ -365,10 +386,10 @@ public class ComponentService {
                     ctx.user(),
                     HistoryType.COMPONENT,
                     "Updated component \""
-                        + c.getName()
-                        + "\" ("
-                        + String.join("; ", changes)
-                        + ")"
+                            + c.getName()
+                            + "\" ("
+                            + String.join("; ", changes)
+                            + ")"
             )
             .component(c)
             .save();
@@ -398,8 +419,11 @@ public class ComponentService {
                         componentId
                 );
 
-        WorkStatus before = c.getStatus();
-        WorkStatus after = req.status();
+        WorkStatus before =
+                c.getStatus();
+
+        WorkStatus after =
+                req.status();
 
         validateReviewDecision(
                 ctx,
@@ -409,31 +433,43 @@ public class ComponentService {
 
         if (before != after) {
 
+            ProjectSnapshot snap =
+                    snapshots.load(ctx.project());
+
+            validateTaskCompletion(
+                    snap,
+                    c,
+                    after
+            );
+
             c.setStatus(after);
 
-            if (after == WorkStatus.APPROVED) {
-                c.setProgress(100);
-            }
+            // Workflow changes must not overwrite
+            // the legacy manual progress value.
+            //
+            // ProjectSnapshot calculates progress
+            // from actual task completion.
 
             components.save(c);
 
-            String note = Text.clean(req.note());
+            String note =
+                    Text.clean(req.note());
 
             history.entry(
                     ctx.project(),
                     ctx.user(),
                     HistoryType.STATUS_CHANGE,
                     "\""
-                        + c.getName()
-                        + "\" changed from "
-                        + before.getLabel()
-                        + " to "
-                        + after.getLabel()
-                        + (
-                            note == null
-                                ? ""
-                                : ". Note: " + note
-                        )
+                            + c.getName()
+                            + "\" changed from "
+                            + before.getLabel()
+                            + " to "
+                            + after.getLabel()
+                            + (
+                                    note == null
+                                            ? ""
+                                            : ". Note: " + note
+                            )
             )
             .component(c)
             .values(
@@ -447,14 +483,60 @@ public class ComponentService {
                     ctx.user(),
                     "STATUS_CHANGED",
                     "\""
-                        + c.getName()
-                        + "\" is now "
-                        + after.getLabel()
+                            + c.getName()
+                            + "\" is now "
+                            + after.getLabel()
             );
         }
 
         return snapshots.load(ctx.project())
                 .toComponent(c);
+    }
+
+    // ==========================================
+    // VALIDATE TASK COMPLETION
+    // ==========================================
+
+    private void validateTaskCompletion(
+            ProjectSnapshot snap,
+            ProjectComponent component,
+            WorkStatus requestedStatus
+    ) {
+
+        boolean requiresCompletedTasks =
+                requestedStatus == WorkStatus.RESUBMITTED
+                || requestedStatus == WorkStatus.APPROVED;
+
+        if (!requiresCompletedTasks) {
+            return;
+        }
+
+        int unfinished =
+                snap.componentOpenTaskCount(
+                        component.getId()
+                );
+
+        if (unfinished > 0) {
+
+            String action =
+                    requestedStatus == WorkStatus.APPROVED
+                            ? "approved"
+                            : "resubmitted";
+
+            throw new BadRequestException(
+                    "This section cannot be "
+                            + action
+                            + " because it has "
+                            + unfinished
+                            + " unfinished "
+                            + (
+                                    unfinished == 1
+                                            ? "task"
+                                            : "tasks"
+                            )
+                            + ". Complete all active tasks first."
+            );
+        }
     }
 
     // ==========================================
@@ -490,13 +572,15 @@ public class ComponentService {
                         .activeMembers()
                         .stream()
                         .anyMatch(m ->
-                            m.getUser() != null
-                            && "adviser".equalsIgnoreCase(
-                                m.getUser().getRole()
-                            )
+                                m.getUser() != null
+                                && "adviser".equalsIgnoreCase(
+                                        m.getUser().getRole()
+                                )
                         );
 
         // Preserve the existing adviser workflow.
+        // Full adviser authorization and review
+        // transitions will be handled in FIX-007.
         if (projectHasAdviser && !isAdviser) {
 
             throw new ForbiddenException(
@@ -527,7 +611,12 @@ public class ComponentService {
                         componentId
                 );
 
-        // Preserve feedback, tasks and history.
+        // Preserve all existing feedback,
+        // tasks, submissions and history.
+        //
+        // Archived sections are automatically
+        // excluded from project progress.
+
         c.setArchived(true);
 
         components.save(c);
@@ -537,8 +626,8 @@ public class ComponentService {
                 ctx.user(),
                 HistoryType.COMPONENT,
                 "Removed (archived) component \""
-                    + c.getName()
-                    + "\""
+                        + c.getName()
+                        + "\""
         )
         .component(c)
         .save();

@@ -14,12 +14,17 @@ const data = (promise) =>
 
 const count = (value) => {
   const n = Number(value);
-  return Number.isFinite(n) ? Math.max(0, n) : 0;
+  return Number.isFinite(n)
+    ? Math.max(0, Math.trunc(n))
+    : 0;
 };
 
-/* ==========================================
-   RESPONSE MAPPERS
-========================================== */
+const percentage = (value) =>
+  Math.min(100, count(value));
+
+// ==========================================
+// RESPONSE MAPPERS
+// ==========================================
 
 const APPROVAL_FOR_STATUS = {
   Pending: "Not Requested",
@@ -30,7 +35,9 @@ const APPROVAL_FOR_STATUS = {
   Approved: "Approved",
 };
 
-/* ---------- Members ---------- */
+// ==========================================
+// MEMBERS
+// ==========================================
 
 export const mapMember = (m) => ({
   id: sid(m.id),
@@ -54,13 +61,14 @@ export const mapMember = (m) => ({
   overdueTaskCount: count(m.overdueTaskCount),
   ownedComponentCount: count(m.ownedComponentCount),
 
-  taskCompletionRate: Math.min(
-    100,
-    count(m.taskCompletionRate)
+  taskCompletionRate: percentage(
+    m.taskCompletionRate
   ),
 });
 
-/* ---------- Projects ---------- */
+// ==========================================
+// PROJECTS
+// ==========================================
 
 export const mapProject = (p) => {
   const memberships = (p.members || []).map(mapMember);
@@ -77,16 +85,21 @@ export const mapProject = (p) => {
     professor: p.professor || p.adviser || "",
     deadline: p.deadline || "",
 
-    // Preserve compatibility with existing project cards.
+    // Compatibility with existing project cards.
     members: memberships.map((m) => m.name),
 
     // Actual membership records.
     memberships,
 
-    progress: count(p.progress),
+    // Backend-calculated overall progress.
+    progress: percentage(p.progress),
+
     ownerId: sid(p.ownerId),
+
     componentCount: count(p.componentCount),
+
     openTaskCount: count(p.openTaskCount),
+
     unresolvedFeedbackCount: count(
       p.unresolvedFeedbackCount
     ),
@@ -96,29 +109,57 @@ export const mapProject = (p) => {
   };
 };
 
-/* ---------- Components ---------- */
+// ==========================================
+// COMPONENTS
+// ==========================================
 
 export const mapComponent = (c) => ({
   id: sid(c.id),
   projectId: sid(c.projectId),
+
   name: c.name,
   description: c.description || "",
   type: c.type,
-  status: c.status,
+  status: c.status || "Pending",
 
   approval:
     APPROVAL_FOR_STATUS[c.status] ?? "Not Requested",
 
-  progress: count(c.progress),
+  // The backend is the authoritative
+  // source of section progress.
+  progress: percentage(c.progress),
+
+  // Automatic progress statistics.
+  totalTaskCount: count(c.totalTaskCount),
+
+  completedTaskCount: count(
+    c.completedTaskCount
+  ),
+
+  openTaskCount: count(c.openTaskCount),
+
+  openFeedbackCount: count(
+    c.openFeedbackCount
+  ),
+
+  // Detect inconsistent historical approvals.
+  approvalConflict: Boolean(c.approvalConflict),
+
   due: c.dueDate || "",
+
   owner: sid(c.ownerId),
+
   ownerName: c.ownerName || "",
+
   overdue: Boolean(c.overdue),
+
   createdAt: c.createdAt,
   updatedAt: c.updatedAt,
 });
 
-/* ---------- Feedback ---------- */
+// ==========================================
+// FEEDBACK
+// ==========================================
 
 export const mapFeedback = (f) => ({
   id: sid(f.id),
@@ -129,14 +170,26 @@ export const mapFeedback = (f) => ({
   type: String(f.type || "Feedback").toLowerCase(),
 
   status: f.status,
+
   author: f.givenBy || f.recordedBy || "",
+
   date: f.receivedOn || f.createdAt,
+
   text: f.text,
+
   version: f.version || 1,
 
-  previousFeedbackId: sid(f.previousFeedbackId),
-  supersededById: sid(f.supersededById),
-  clarifiesFeedbackId: sid(f.clarifiesFeedbackId),
+  previousFeedbackId: sid(
+    f.previousFeedbackId
+  ),
+
+  supersededById: sid(
+    f.supersededById
+  ),
+
+  clarifiesFeedbackId: sid(
+    f.clarifiesFeedbackId
+  ),
 
   possibleConflicts:
     (f.possibleConflicts || []).map(String),
@@ -149,11 +202,14 @@ export const mapFeedback = (f) => ({
   })),
 });
 
-/* ---------- Revision tasks ---------- */
+// ==========================================
+// REVISION TASKS
+// ==========================================
 
 export const mapTask = (t) => ({
   id: sid(t.id),
   projectId: sid(t.projectId),
+
   title: t.title,
   description: t.description || "",
 
@@ -166,9 +222,13 @@ export const mapTask = (t) => ({
   feedbackId: sid(t.feedbackId),
 
   priority: t.priority || "Medium",
+
   urgency: t.urgency ?? 0,
+
   status: t.status,
+
   due: t.dueDate || "",
+
   overdue: Boolean(t.overdue),
 
   completedAt: t.completedAt,
@@ -176,11 +236,18 @@ export const mapTask = (t) => ({
   updatedAt: t.updatedAt,
 });
 
-/* ---------- History ---------- */
+// ==========================================
+// HISTORY
+// ==========================================
 
 const historyKind = (h) => {
-  if (h.type === "Revision") return "revision";
-  if (h.type === "Feedback") return "feedback";
+  if (h.type === "Revision") {
+    return "revision";
+  }
+
+  if (h.type === "Feedback") {
+    return "feedback";
+  }
 
   if (h.type === "Status Change") {
     if (h.newValue === "Approved") {
@@ -200,12 +267,21 @@ const historyKind = (h) => {
 
 export const mapHistory = (h) => ({
   id: sid(h.id),
-  hash: Number(h.id).toString(16).padStart(7, "0"),
+
+  hash: Number(h.id)
+    .toString(16)
+    .padStart(7, "0"),
+
   type: historyKind(h),
+
   message: h.message,
+
   author: h.actorName || "System",
+
   date: h.createdAt,
+
   componentId: sid(h.componentId),
+
   feedbackId: sid(h.feedbackId),
 
   changes: {
@@ -214,27 +290,63 @@ export const mapHistory = (h) => ({
   },
 });
 
-/* ---------- Revision views ---------- */
+// ==========================================
+// REVISION VIEWS
+// ==========================================
 
-export const deriveRevisions = (components, tasks) =>
+export const deriveRevisions = (
+  components,
+  tasks
+) =>
   components.map((c) => ({
     id: c.id,
+
     componentId: c.id,
+
     title: `${c.name} – Revision`,
+
     status: c.status,
 
+    // Reuse the backend-calculated progress.
+    progress: percentage(c.progress),
+
+    totalTaskCount: count(
+      c.totalTaskCount
+    ),
+
+    completedTaskCount: count(
+      c.completedTaskCount
+    ),
+
+    openTaskCount: count(
+      c.openTaskCount
+    ),
+
+    approvalConflict: Boolean(
+      c.approvalConflict
+    ),
+
     tasks: tasks
-      .filter((t) => t.componentId === c.id)
+      .filter(
+        (t) =>
+          String(t.componentId) === String(c.id)
+      )
       .map((t) => ({
         id: t.id,
+
         text: t.title,
+
         done: t.status === "Done",
+
         assignee: t.assignee,
+
         feedbackId: t.feedbackId,
       })),
   }));
 
-/* ---------- Notifications ---------- */
+// ==========================================
+// NOTIFICATIONS
+// ==========================================
 
 const NOTE_CATEGORY = {
   NEW_FEEDBACK: "feedback",
@@ -249,41 +361,85 @@ const NOTE_CATEGORY = {
 
 export const mapNotification = (n) => ({
   id: sid(n.id),
-  category: NOTE_CATEGORY[n.type] || "team",
+
+  category:
+    NOTE_CATEGORY[n.type] || "team",
+
   text: n.message,
+
   date: n.createdAt,
+
   read: Boolean(n.read),
+
   projectId: sid(n.projectId),
+
   projectTitle: n.projectTitle || "",
 });
 
-/* ==========================================
-   API REQUESTS
-========================================== */
+// ==========================================
+// API REQUEST HELPERS
+// ==========================================
 
-const P = (projectId) => `/projects/${projectId}`;
+const P = (projectId) =>
+  `/projects/${projectId}`;
+
+/**
+ * Progress is a server-calculated value.
+ *
+ * Strip legacy manual progress fields from
+ * component creation and update requests.
+ *
+ * This also protects against older forms
+ * that still include a progress property.
+ */
+const componentPayload = (body = {}) => {
+  const {
+    progress,
+    totalTaskCount,
+    completedTaskCount,
+    openTaskCount,
+    openFeedbackCount,
+    approvalConflict,
+    ...payload
+  } = body;
+
+  return payload;
+};
+
+// ==========================================
+// PROJECT API
+// ==========================================
 
 export const projectApi = {
-  /* ---------- Projects ---------- */
+
+  // ========================================
+  // PROJECTS
+  // ========================================
 
   listProjects: () =>
-    data(api.get("/projects")).then((list) =>
-      list.map(mapProject)
-    ),
+    data(api.get("/projects"))
+      .then((list) =>
+        list.map(mapProject)
+      ),
 
   getProject: (id) =>
-    data(api.get(P(id))).then(mapProject),
+    data(api.get(P(id)))
+      .then(mapProject),
 
   createProject: (body) =>
-    data(api.post("/projects", body)).then(mapProject),
+    data(api.post("/projects", body))
+      .then(mapProject),
 
   updateProject: (id, body) =>
-    data(api.put(P(id), body)).then(mapProject),
+    data(api.put(P(id), body))
+      .then(mapProject),
 
   deleteProject: (id) =>
     data(api.delete(P(id))),
 
-  /* ---------- Workspace ---------- */
+  // ========================================
+  // WORKSPACE
+  // ========================================
 
   async loadWorkspace(projectId) {
     const [
@@ -293,7 +449,10 @@ export const projectApi = {
       members,
       history,
     ] = await Promise.all([
-      data(api.get(`${P(projectId)}/components`)),
+
+      data(
+        api.get(`${P(projectId)}/components`)
+      ),
 
       data(
         api.get(`${P(projectId)}/feedback`, {
@@ -303,9 +462,17 @@ export const projectApi = {
         })
       ),
 
-      data(api.get(`${P(projectId)}/tasks`)),
-      data(api.get(`${P(projectId)}/members`)),
-      data(api.get(`${P(projectId)}/history`)),
+      data(
+        api.get(`${P(projectId)}/tasks`)
+      ),
+
+      data(
+        api.get(`${P(projectId)}/members`)
+      ),
+
+      data(
+        api.get(`${P(projectId)}/history`)
+      ),
     ]);
 
     const isUrl = (v) =>
@@ -317,12 +484,23 @@ export const projectApi = {
       .then((list) =>
         list.map((x) => ({
           id: `sub-${x.id}`,
-          kind: isUrl(x.reference) ? "link" : "file",
+
+          kind: isUrl(x.reference)
+            ? "link"
+            : "file",
+
           name: x.notes || x.reference,
-          url: isUrl(x.reference) ? x.reference : "",
+
+          url: isUrl(x.reference)
+            ? x.reference
+            : "",
+
           size: `v${x.version}`,
+
           addedBy: x.submittedBy,
+
           date: x.submittedAt,
+
           componentId: sid(x.componentId),
         }))
       )
@@ -330,27 +508,48 @@ export const projectApi = {
 
     return {
       submissions,
-      components: components.map(mapComponent),
-      feedbackAll: feedback.map(mapFeedback),
-      tasks: tasks.map(mapTask),
-      members: members.map(mapMember),
-      history: history.map(mapHistory),
+
+      components:
+        components.map(mapComponent),
+
+      feedbackAll:
+        feedback.map(mapFeedback),
+
+      tasks:
+        tasks.map(mapTask),
+
+      members:
+        members.map(mapMember),
+
+      history:
+        history.map(mapHistory),
     };
   },
 
-  /* ---------- Membership ---------- */
+  // ========================================
+  // MEMBERSHIP
+  // ========================================
 
   listMembers: (projectId) =>
     data(
       api.get(`${P(projectId)}/members`)
-    ).then((list) => list.map(mapMember)),
+    ).then((list) =>
+      list.map(mapMember)
+    ),
 
   addMember: (projectId, body) =>
     data(
-      api.post(`${P(projectId)}/members`, body)
+      api.post(
+        `${P(projectId)}/members`,
+        body
+      )
     ).then(mapMember),
 
-  updateMember: (projectId, memberId, body) =>
+  updateMember: (
+    projectId,
+    memberId,
+    body
+  ) =>
     data(
       api.put(
         `${P(projectId)}/members/${memberId}`,
@@ -358,57 +557,103 @@ export const projectApi = {
       )
     ).then(mapMember),
 
-  removeMember: (projectId, memberId) =>
+  removeMember: (
+    projectId,
+    memberId
+  ) =>
     data(
       api.delete(
         `${P(projectId)}/members/${memberId}`
       )
     ),
 
-  /* ---------- Components ---------- */
+  // ========================================
+  // COMPONENTS
+  // ========================================
 
-  createComponent: (projectId, body) =>
+  createComponent: (
+    projectId,
+    body
+  ) =>
     data(
-      api.post(`${P(projectId)}/components`, body)
+      api.post(
+        `${P(projectId)}/components`,
+        componentPayload(body)
+      )
     ).then(mapComponent),
 
-  updateComponent: (projectId, id, body) =>
+  updateComponent: (
+    projectId,
+    id,
+    body
+  ) =>
     data(
       api.put(
         `${P(projectId)}/components/${id}`,
-        body
+        componentPayload(body)
       )
     ).then(mapComponent),
 
-  setComponentStatus: (projectId, id, status, note) =>
+  setComponentStatus: (
+    projectId,
+    id,
+    status,
+    note
+  ) =>
     data(
       api.patch(
         `${P(projectId)}/components/${id}/status`,
-        { status, note }
+        {
+          status,
+          note,
+        }
       )
     ).then(mapComponent),
 
-  deleteComponent: (projectId, id) =>
+  deleteComponent: (
+    projectId,
+    id
+  ) =>
     data(
-      api.delete(`${P(projectId)}/components/${id}`)
+      api.delete(
+        `${P(projectId)}/components/${id}`
+      )
     ),
 
-  /* ---------- Feedback ---------- */
+  // ========================================
+  // FEEDBACK
+  // ========================================
 
-  createFeedback: (projectId, body) =>
+  createFeedback: (
+    projectId,
+    body
+  ) =>
     data(
-      api.post(`${P(projectId)}/feedback`, body)
+      api.post(
+        `${P(projectId)}/feedback`,
+        body
+      )
     ).then(mapFeedback),
 
-  reviseFeedback: (projectId, id, body) =>
+  reviseFeedback: (
+    projectId,
+    id,
+    body
+  ) =>
     data(
       api.post(
         `${P(projectId)}/feedback/${id}/revise`,
         body
       )
-    ).then((d) => mapFeedback(d.feedback)),
+    ).then((d) =>
+      mapFeedback(d.feedback)
+    ),
 
-  setFeedbackStatus: (projectId, id, status) =>
+  setFeedbackStatus: (
+    projectId,
+    id,
+    status
+  ) =>
     data(
       api.patch(
         `${P(projectId)}/feedback/${id}/status`,
@@ -416,7 +661,11 @@ export const projectApi = {
       )
     ).then(mapFeedback),
 
-  addReply: (projectId, id, text) =>
+  addReply: (
+    projectId,
+    id,
+    text
+  ) =>
     data(
       api.post(
         `${P(projectId)}/feedback/${id}/replies`,
@@ -424,14 +673,26 @@ export const projectApi = {
       )
     ),
 
-  /* ---------- Tasks ---------- */
+  // ========================================
+  // TASKS
+  // ========================================
 
-  createTask: (projectId, body) =>
+  createTask: (
+    projectId,
+    body
+  ) =>
     data(
-      api.post(`${P(projectId)}/tasks`, body)
+      api.post(
+        `${P(projectId)}/tasks`,
+        body
+      )
     ).then(mapTask),
 
-  createFeedbackTask: (projectId, feedbackId, body) =>
+  createFeedbackTask: (
+    projectId,
+    feedbackId,
+    body
+  ) =>
     data(
       api.post(
         `${P(projectId)}/feedback/${feedbackId}/tasks`,
@@ -439,7 +700,11 @@ export const projectApi = {
       )
     ).then(mapTask),
 
-  updateTask: (projectId, id, body) =>
+  updateTask: (
+    projectId,
+    id,
+    body
+  ) =>
     data(
       api.put(
         `${P(projectId)}/tasks/${id}`,
@@ -447,7 +712,11 @@ export const projectApi = {
       )
     ).then(mapTask),
 
-  setTaskStatus: (projectId, id, status) =>
+  setTaskStatus: (
+    projectId,
+    id,
+    status
+  ) =>
     data(
       api.patch(
         `${P(projectId)}/tasks/${id}/status`,
@@ -455,21 +724,40 @@ export const projectApi = {
       )
     ).then(mapTask),
 
-  deleteTask: (projectId, id) =>
+  deleteTask: (
+    projectId,
+    id
+  ) =>
     data(
-      api.delete(`${P(projectId)}/tasks/${id}`)
+      api.delete(
+        `${P(projectId)}/tasks/${id}`
+      )
     ),
 
-  /* ---------- Revision history ---------- */
+  // ========================================
+  // REVISION HISTORY
+  // ========================================
 
-  recordRevision: (projectId, body) =>
+  recordRevision: (
+    projectId,
+    body
+  ) =>
     data(
-      api.post(`${P(projectId)}/revisions`, body)
+      api.post(
+        `${P(projectId)}/revisions`,
+        body
+      )
     ).then(mapHistory),
 
-  /* ---------- Submissions ---------- */
+  // ========================================
+  // SUBMISSIONS
+  // ========================================
 
-  addSubmission: (projectId, componentId, body) =>
+  addSubmission: (
+    projectId,
+    componentId,
+    body
+  ) =>
     data(
       api.post(
         `${P(projectId)}/components/${componentId}/submissions`,
@@ -477,36 +765,62 @@ export const projectApi = {
       )
     ),
 
-  /* ---------- Notifications ---------- */
+  // ========================================
+  // NOTIFICATIONS
+  // ========================================
 
   listNotifications: () =>
-    data(api.get("/notifications")).then((list) =>
+    data(
+      api.get("/notifications")
+    ).then((list) =>
       list.map(mapNotification)
     ),
 
   markNotificationRead: (id) =>
-    data(api.patch(`/notifications/${id}/read`)),
-
-  /* ---------- AI Assistant ---------- */
-
-  askAssistant: (projectId, mode) =>
     data(
-      api.post(`${P(projectId)}/assistant/${mode}`)
+      api.patch(`/notifications/${id}/read`)
     ),
 
-  reviewSuggestion: (projectId, id, status, text) =>
+  // ========================================
+  // AI ASSISTANT
+  // ========================================
+
+  askAssistant: (
+    projectId,
+    mode
+  ) =>
     data(
-      api.patch(
-        `${P(projectId)}/assistant/suggestions/${id}`,
-        { status, text }
+      api.post(
+        `${P(projectId)}/assistant/${mode}`
       )
     ),
 
-  /* ---------- Reports and analytics ---------- */
+  reviewSuggestion: (
+    projectId,
+    id,
+    status,
+    text
+  ) =>
+    data(
+      api.patch(
+        `${P(projectId)}/assistant/suggestions/${id}`,
+        {
+          status,
+          text,
+        }
+      )
+    ),
+
+  // ========================================
+  // REPORTS AND ANALYTICS
+  // ========================================
 
   generateReport: (projectId) =>
     data(
-      api.post(`${P(projectId)}/reports`, {})
+      api.post(
+        `${P(projectId)}/reports`,
+        {}
+      )
     ),
 
   getAnalytics: (projectId) =>

@@ -177,10 +177,72 @@ export function installFakeServer({
      DTO MAPPERS
      ===================================================== */
 
+  const activeProjectTasks = (projectId) =>
+    s.tasks.filter(
+      (task) =>
+        sameId(task.projectId, projectId) &&
+        !task.archived &&
+        s.components.some(
+          (component) =>
+            sameId(component.id, task.componentId) &&
+            sameId(component.projectId, projectId) &&
+            !component.archived
+        )
+    );
+
+  const componentTasks = (component) =>
+    activeProjectTasks(component.projectId).filter(
+      (task) =>
+        sameId(task.componentId, component.id)
+    );
+
+  const completionPercentage = (completed, total) =>
+    total > 0
+      ? Math.min(
+          100,
+          Math.max(
+            0,
+            Math.round(completed * 100 / total)
+          )
+        )
+      : 0;
+
+  const componentStats = (component) => {
+    const tasks = componentTasks(component);
+
+    const completed = tasks.filter(
+      (task) => task.status === "Done"
+    ).length;
+
+    const total = tasks.length;
+    const open = total - completed;
+
+    return {
+      progress: component.archived
+        ? 0
+        : total > 0
+          ? completionPercentage(completed, total)
+          : component.status === "Approved"
+            ? 100
+            : 0,
+
+      totalTaskCount: total,
+      completedTaskCount: completed,
+      openTaskCount: open,
+
+      approvalConflict:
+        !component.archived &&
+        component.status === "Approved" &&
+        open > 0,
+    };
+  };
+
   const memberDto = (m) => {
     const account = s.accounts.find(u => m.userId != null && sameId(u.id, m.userId));
     const project = s.projects.find(p => sameId(p.id, m.projectId));
-    const tasks = s.tasks.filter(t => sameId(t.projectId, m.projectId) && !t.archived && sameId(t.assigneeId, m.id));
+    const tasks = activeProjectTasks(m.projectId).filter(
+      (task) => sameId(task.assigneeId, m.id)
+    );
     const completed = tasks.filter(t => t.status === "Done").length;
     return ({
     id: m.id,
@@ -208,11 +270,7 @@ export function installFakeServer({
         !c.archived
     );
 
-    const tasks = s.tasks.filter(
-      (t) =>
-        t.projectId === p.id &&
-        !t.archived
-    );
+    const tasks = activeProjectTasks(p.id);
 
     const feedback = s.feedback.filter(
       (f) =>
@@ -228,7 +286,7 @@ export function installFakeServer({
         ? Math.round(
             components.reduce(
               (sum, c) =>
-                sum + (Number(c.progress) || 0),
+                sum + componentStats(c).progress,
               0
             ) / components.length
           )
@@ -272,12 +330,7 @@ export function installFakeServer({
         f.status === "Open"
     ).length,
 
-    openTaskCount: s.tasks.filter(
-      (t) =>
-        t.componentId === c.id &&
-        !t.archived &&
-        t.status !== "Done"
-    ).length,
+    ...componentStats(c),
   });
 
   const feedbackDto = (f) => ({
@@ -411,6 +464,47 @@ export function installFakeServer({
      TASK CREATION
      ===================================================== */
 
+  function validateTaskCreation(component) {
+    if (component.status === "Approved") {
+      fail(
+        400,
+        "Reopen the approved section before adding tasks."
+      );
+    }
+  }
+
+  function validateTaskStatusChange(task, status) {
+    const component = findComponent(
+      task.projectId,
+      task.componentId
+    );
+
+    if (
+      component.status === "Approved" &&
+      status !== task.status &&
+      status !== "Done"
+    ) {
+      fail(
+        400,
+        "Reopen the approved section before reopening tasks."
+      );
+    }
+  }
+
+  function validateTaskArchive(task) {
+    const component = findComponent(
+      task.projectId,
+      task.componentId
+    );
+
+    if (component.status === "Approved") {
+      fail(
+        400,
+        "Reopen the approved section before removing tasks."
+      );
+    }
+  }
+
   function createTask(
     projectId,
     body,
@@ -421,12 +515,16 @@ export function installFakeServer({
       body.componentId ??
       null;
 
-    if (componentId !== null) {
-      findComponent(
-        projectId,
-        componentId
-      );
+    if (componentId === null) {
+      fail(400, "A project section is required.");
     }
+
+    const component = findComponent(
+      projectId,
+      componentId
+    );
+
+    validateTaskCreation(component);
 
     const task = {
       id: id(),
@@ -1100,7 +1198,7 @@ export function installFakeServer({
             type: body.type || "Other",
             status: body.status || "Pending",
             dueDate: body.dueDate,
-            progress: body.progress || 0,
+            progress: 0,
             ownerId: validateAssignee(
               pid,
               body.ownerId ?? (isOwner(pid) ? null : ownMember(pid)?.id)
@@ -1143,13 +1241,21 @@ export function installFakeServer({
         ) {
           const before = component.status;
 
-          component.status = body.status;
-
           if (
-            component.status === "Approved"
+            body.status !== component.status &&
+            (
+              body.status === "Approved" ||
+              body.status === "Resubmitted"
+            ) &&
+            componentStats(component).openTaskCount > 0
           ) {
-            component.progress = 100;
+            fail(
+              400,
+              "Complete all unfinished tasks before changing the section status."
+            );
           }
+
+          component.status = body.status;
 
           log(
             pid,
@@ -1185,9 +1291,7 @@ export function installFakeServer({
               body.dueDate ??
               component.dueDate,
 
-            progress:
-              body.progress ??
-              component.progress,
+
 
             type:
               body.type ??
@@ -1433,11 +1537,7 @@ export function installFakeServer({
 
       if (rest === "/tasks") {
         if (method === "get") {
-          let tasks = s.tasks.filter(
-            (t) =>
-              t.projectId === pid &&
-              !t.archived
-          );
+          let tasks = activeProjectTasks(pid);
 
           if (
             params.mine === true ||
@@ -1494,6 +1594,11 @@ export function installFakeServer({
           requireTaskUpdate(task);
           const previousStatus = task.status;
 
+          validateTaskStatusChange(
+            task,
+            body.status
+          );
+
           task.status = body.status;
 
           log(
@@ -1516,6 +1621,11 @@ export function installFakeServer({
           requireTaskUpdate(task);
           if (body.componentId != null && !sameId(body.componentId, task.componentId)) fail(400, "Task section cannot be changed.");
           if (body.feedbackId != null && !sameId(body.feedbackId, task.feedbackId)) fail(400, "Task feedback cannot be changed.");
+          validateTaskStatusChange(
+            task,
+            body.status ?? task.status
+          );
+
           Object.assign(task, {
             title: body.title ?? task.title,
 
@@ -1548,6 +1658,9 @@ export function installFakeServer({
 
         if (!m[2] && method === "delete") {
           requireOwner(pid);
+
+          validateTaskArchive(task);
+
           task.archived = true;
 
           return ok({
@@ -1639,6 +1752,33 @@ export function installFakeServer({
         }
 
         if (method === "post") {
+          const previousStatus = component.status;
+
+          if (
+            previousStatus !== "Pending" &&
+            previousStatus !== "For Revision"
+          ) {
+            fail(
+              400,
+              "This section is not eligible for submission."
+            );
+          }
+
+          if (
+            previousStatus === "For Revision" &&
+            componentStats(component).openTaskCount > 0
+          ) {
+            fail(
+              400,
+              "Complete all unfinished tasks before resubmitting."
+            );
+          }
+
+          const nextStatus =
+            previousStatus === "For Revision"
+              ? "Resubmitted"
+              : "Submitted";
+
           const reference = required(
             body.reference,
             "Submission reference"
@@ -1664,13 +1804,16 @@ export function installFakeServer({
 
           s.submissions.push(submission);
 
+          component.status = nextStatus;
+
           log(
             pid,
             "Status Change",
             `Submitted "${component.name}"`,
             {
               componentId: component.id,
-              newValue: "Submitted",
+              oldValue: previousStatus,
+              newValue: nextStatus,
             }
           );
 

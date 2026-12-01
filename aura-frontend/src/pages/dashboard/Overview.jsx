@@ -912,7 +912,7 @@ export default function Overview() {
                   <div>
                     <div className="pc-progress-label">
                       <span className="muted">
-                        Overall Progress
+                        Overall Project Progress
                       </span>
 
                       <strong>
@@ -1323,7 +1323,7 @@ export default function Overview() {
             <h3>Components Progress</h3>
 
             <span className="muted">
-              Overall: {overall}%
+              Average section progress: {overall}%
             </span>
           </div>
 

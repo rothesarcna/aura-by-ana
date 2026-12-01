@@ -419,10 +419,11 @@ export function RemoteProjectProvider({ children }) {
   };
 
   const createTaskForComponent = (
+    projectId,
     componentId,
     title
   ) =>
-    projectApi.createTask(sid(), {
+    projectApi.createTask(projectId, {
       title: String(title).trim(),
       componentId: toNumber(componentId),
       assigneeId: toNumber(
@@ -594,7 +595,6 @@ export function RemoteProjectProvider({ children }) {
           type: form.type || null,
           dueDate: form.due || null,
           ownerId: toNumber(form.owner),
-          progress: Number(form.progress) || 0,
           status: form.status || "Pending",
         })
       );
@@ -613,9 +613,11 @@ export function RemoteProjectProvider({ children }) {
         return fail("Component not found.");
       }
 
+      const projectId = sid();
+
       return run(async () => {
         const result = await projectApi.updateComponent(
-          sid(),
+          projectId,
           id,
           {
             name: patch.name ?? current.name,
@@ -628,10 +630,6 @@ export function RemoteProjectProvider({ children }) {
             dueDate:
               (patch.due ?? current.due) || null,
 
-            progress:
-              Number(
-                patch.progress ?? current.progress
-              ) || 0,
 
             ownerId: toNumber(
               "owner" in patch
@@ -646,14 +644,14 @@ export function RemoteProjectProvider({ children }) {
           patch.status !== current.status
         ) {
           return projectApi.setComponentStatus(
-            sid(),
+            projectId,
             id,
             patch.status
           );
         }
 
         return result;
-      });
+      }, { projectId });
     },
 
     deleteComponent: (id) => {
@@ -772,6 +770,8 @@ export function RemoteProjectProvider({ children }) {
         return fail("Project access is required.");
       }
 
+      const projectId = sid();
+
       return run(async () => {
         const titles = tasks.length
           ? tasks
@@ -780,12 +780,13 @@ export function RemoteProjectProvider({ children }) {
         for (const text of titles) {
           if (String(text || "").trim()) {
             await createTaskForComponent(
+              projectId,
               componentId,
               text
             );
           }
         }
-      });
+      }, { projectId });
     },
 
     addRevisionTask: (revisionId, text) => {
@@ -793,11 +794,16 @@ export function RemoteProjectProvider({ children }) {
         return fail("Project access is required.");
       }
 
-      return run(() =>
-        createTaskForComponent(
-          revisionId,
-          text
-        )
+      const projectId = sid();
+
+      return run(
+        () =>
+          createTaskForComponent(
+            projectId,
+            revisionId,
+            text
+          ),
+        { projectId }
       );
     },
 

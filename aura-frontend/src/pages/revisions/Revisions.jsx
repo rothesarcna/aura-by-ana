@@ -911,11 +911,19 @@ function RevisionCard({ revision }) {
   const unfinished =
     tasks.length - completed;
 
-  const progress = tasks.length
+  const taskCompletion = tasks.length
     ? Math.round(
         (completed / tasks.length) * 100
       )
     : 0;
+
+  const sectionProgress = Math.min(
+    100,
+    Math.max(
+      0,
+      Number(revision.progress) || 0
+    )
+  );
 
   const allDone =
     unfinished === 0;
@@ -1053,11 +1061,25 @@ function RevisionCard({ revision }) {
           {")"}
         </h4>
 
-        <ProgressBar value={progress} />
+        <small className="muted">
+          Section progress
+        </small>
+
+        <ProgressBar value={sectionProgress} />
 
         <small className="muted">
-          {progress}% task completion
+          {sectionProgress}% section progress
         </small>
+
+        <small className="muted">
+          {taskCompletion}% task completion
+        </small>
+
+        {revision.approvalConflict && (
+          <div className="alert error" role="status">
+            This approved section contains unfinished tasks.
+          </div>
+        )}
       </div>
 
       {tasks.length === 0 ? (

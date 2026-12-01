@@ -1504,7 +1504,7 @@ function TeamProgress({
 
   return (
     <>
-      <Card title="Overall completion">
+      <Card title="Team task completion">
         <div className="big-number">
           {overall}%
         </div>
@@ -1517,7 +1517,9 @@ function TeamProgress({
 
         <p className="muted">
           Task completion is calculated from
-          actual task statuses.
+          actual task statuses. This is different
+          from overall project progress, which is
+          based on average section progress.
         </p>
       </Card>
 

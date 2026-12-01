@@ -572,7 +572,77 @@ describe("project components", () => {
     ).toBeInTheDocument();
   });
 
-  it("records the adviser decision", async () => {
+  it("rejects approval while section tasks are unfinished", async () => {
+    const ui = userEvent.setup();
+
+    const { server } = openApp(
+      "/dashboard/components/approval"
+    );
+
+    const componentName =
+      "Chapter 2: Review of Related Literature";
+
+    const getComponent = () =>
+      server.components.find(
+        (component) =>
+          component.projectId === TEST_PROJECT_ID &&
+          component.name === componentName
+      );
+
+    const getTasks = () =>
+      server.tasks.filter(
+        (task) =>
+          String(task.projectId) === String(TEST_PROJECT_ID) &&
+          String(task.componentId) === String(getComponent().id) &&
+          !task.archived
+      );
+
+    const component = await screen.findByText(
+      componentName
+    );
+
+    expect(getComponent().status).toBe("For Revision");
+
+    expect(
+      getTasks().some(
+        (task) => task.status !== "Done"
+      )
+    ).toBe(true);
+
+    const row = component.closest("tr");
+
+    await ui.click(
+      within(row).getByRole("button", {
+        name: "Request approval",
+      })
+    );
+
+    await waitFor(() => {
+      expect(getComponent().status).toBe("Submitted");
+    });
+
+    const updatedComponent = await screen.findByText(
+      componentName
+    );
+
+    const updatedRow = updatedComponent.closest("tr");
+
+    await ui.click(
+      await within(updatedRow).findByRole("button", {
+        name: "Mark approved",
+      })
+    );
+
+    expect(
+      await screen.findByText(
+        /Complete all unfinished tasks before changing the section status/i
+      )
+    ).toBeInTheDocument();
+
+    expect(getComponent().status).toBe("Submitted");
+  });
+
+  it("records the adviser decision after all tasks are complete", async () => {
     const ui = userEvent.setup();
 
     const { server } = openApp(
@@ -592,6 +662,25 @@ describe("project components", () => {
     const component = await screen.findByText(
       componentName
     );
+
+    const tasks = server.tasks.filter(
+      (task) =>
+        String(task.projectId) === String(TEST_PROJECT_ID) &&
+        String(task.componentId) === String(getComponent().id) &&
+        !task.archived
+    );
+
+    expect(tasks.length).toBeGreaterThan(0);
+
+    // Arrange a section with completed revision tasks.
+    tasks.forEach((task) => {
+      task.status = "Done";
+      task.completedAt = new Date().toISOString();
+    });
+
+    // Deliberately retain an outdated stored percentage.
+    // Approval must not depend on this legacy field.
+    getComponent().progress = 17;
 
     const row = component.closest("tr");
 
@@ -613,36 +702,42 @@ describe("project components", () => {
       expect(getComponent().status).toBe("Submitted");
     });
 
-    const approvalButton = await screen.findByRole(
-      "button",
-      {
-        name: "Mark approved",
-      }
-    ).catch(() => null);
-
     const updatedComponent = await screen.findByText(
       componentName
     );
 
     const updatedRow = updatedComponent.closest("tr");
 
-    const markApproved =
-      approvalButton &&
-      updatedRow.contains(approvalButton)
-        ? approvalButton
-        : await within(updatedRow).findByRole(
-            "button",
-            {
-              name: "Mark approved",
-            }
-          );
-
-    await ui.click(markApproved);
+    await ui.click(
+      await within(updatedRow).findByRole("button", {
+        name: "Mark approved",
+      })
+    );
 
     await waitFor(() => {
       expect(getComponent().status).toBe("Approved");
-      expect(getComponent().progress).toBe(100);
     });
+
+    // Legacy progress must not be overwritten.
+    expect(getComponent().progress).toBe(17);
+
+    // Verify the calculated response, not the stored field.
+    const { projectApi } = await import(
+      "../services/projectApi"
+    );
+
+    const result = await projectApi.setComponentStatus(
+      TEST_PROJECT_ID,
+      getComponent().id,
+      "Approved"
+    );
+
+    expect(result.status).toBe("Approved");
+    expect(result.progress).toBe(100);
+    expect(result.totalTaskCount).toBe(tasks.length);
+    expect(result.completedTaskCount).toBe(tasks.length);
+    expect(result.openTaskCount).toBe(0);
+    expect(result.approvalConflict).toBe(false);
   });
 });
 /* =====================================================
@@ -660,7 +755,8 @@ describe("feedback and next actions", () => {
     const component = server.components.find(
       (entry) =>
         entry.projectId === TEST_PROJECT_ID &&
-        !entry.archived
+        !entry.archived &&
+        entry.status !== "Approved"
     );
 
     expect(component).toBeDefined();

@@ -15,6 +15,7 @@ import com.csit321g1.ana.aura.model.ProjectMember;
 import com.csit321g1.ana.aura.model.RevisionTask;
 import com.csit321g1.ana.aura.model.TaskPriority;
 import com.csit321g1.ana.aura.model.TaskStatus;
+import com.csit321g1.ana.aura.model.WorkStatus;
 
 import com.csit321g1.ana.aura.repository.RevisionTaskRepository;
 
@@ -46,7 +47,6 @@ public class TaskService {
             HistoryService history,
             NotificationService notifications
     ) {
-
         this.tasks = tasks;
         this.access = access;
         this.snapshots = snapshots;
@@ -61,10 +61,75 @@ public class TaskService {
     private static TaskPriority priorityOrDefault(
             RevisionTask task
     ) {
-
         return task.getPriority() == null
                 ? TaskPriority.MEDIUM
                 : task.getPriority();
+    }
+
+    // ==========================================
+    // PROGRESS AND WORKFLOW VALIDATION
+    // ==========================================
+
+    private void validateActiveComponent(
+            ProjectComponent component
+    ) {
+        if (component == null || component.isArchived()) {
+            throw new BadRequestException(
+                    "This task belongs to an archived "
+                    + "or unavailable project section."
+            );
+        }
+    }
+
+    private void validateTaskCreation(
+            ProjectComponent component
+    ) {
+        validateActiveComponent(component);
+
+        if (component.getStatus() == WorkStatus.APPROVED) {
+            throw new BadRequestException(
+                    "This section has already been approved. "
+                    + "Reopen the section for revision "
+                    + "before adding new tasks."
+            );
+        }
+    }
+
+    private void validateTaskStatusChange(
+            RevisionTask task,
+            TaskStatus requestedStatus
+    ) {
+        ProjectComponent component =
+                task.getComponent_id();
+
+        validateActiveComponent(component);
+
+        if (component.getStatus() == WorkStatus.APPROVED
+                && requestedStatus != TaskStatus.DONE) {
+
+            throw new BadRequestException(
+                    "An approved section cannot contain "
+                    + "unfinished tasks. Reopen the section "
+                    + "for revision first."
+            );
+        }
+    }
+
+    private void validateTaskArchive(
+            RevisionTask task
+    ) {
+        ProjectComponent component =
+                task.getComponent_id();
+
+        validateActiveComponent(component);
+
+        if (component.getStatus() == WorkStatus.APPROVED) {
+            throw new BadRequestException(
+                    "Tasks belonging to an approved section "
+                    + "cannot be archived. Reopen the section "
+                    + "for revision first."
+            );
+        }
     }
 
     // ==========================================
@@ -77,7 +142,6 @@ public class TaskService {
             TaskRequest req,
             Long forcedFeedbackId
     ) {
-
         AccessService.ProjectAccess ctx =
                 access.require(projectId, userId);
 
@@ -85,8 +149,8 @@ public class TaskService {
         if (forcedFeedbackId != null
                 && req.feedbackId() != null
                 && !Objects.equals(
-                    forcedFeedbackId,
-                    req.feedbackId()
+                        forcedFeedbackId,
+                        req.feedbackId()
                 )) {
 
             throw new BadRequestException(
@@ -97,22 +161,21 @@ public class TaskService {
 
         Long feedbackId =
                 forcedFeedbackId != null
-                    ? forcedFeedbackId
-                    : req.feedbackId();
+                        ? forcedFeedbackId
+                        : req.feedbackId();
 
         Feedback feedback =
                 feedbackId == null
-                    ? null
-                    : access.feedback(
-                        projectId,
-                        feedbackId
-                    );
+                        ? null
+                        : access.feedback(
+                                projectId,
+                                feedbackId
+                        );
 
-        // Tasks must reference the latest
-        // active feedback version.
+        // Preserve feedback version integrity.
         if (feedback != null
                 && feedback.getStatus()
-                    == FeedbackStatus.SUPERSEDED) {
+                        == FeedbackStatus.SUPERSEDED) {
 
             throw new BadRequestException(
                     "That feedback was replaced "
@@ -123,18 +186,14 @@ public class TaskService {
 
         ProjectComponent component;
 
-        // ======================================
-        // FEEDBACK-LINKED TASK
-        // ======================================
-
+        // Feedback-linked task.
         if (feedback != null) {
 
-            component =
-                    feedback.getComponent_id();
+            component = feedback.getComponent_id();
 
             if (req.componentId() != null
                     && !req.componentId()
-                        .equals(component.getId())) {
+                            .equals(component.getId())) {
 
                 throw new BadRequestException(
                         "The component does not match "
@@ -144,10 +203,7 @@ public class TaskService {
 
         } else {
 
-            // ==================================
-            // GENERAL COMPONENT TASK
-            // ==================================
-
+            // General section task.
             if (req.componentId() == null) {
 
                 throw new BadRequestException(
@@ -162,10 +218,11 @@ public class TaskService {
             );
         }
 
-        // ======================================
-        // ENFORCE OPTION A ASSIGNMENT RULES
-        // ======================================
+        // Approved sections must be reopened
+        // before additional work is introduced.
+        validateTaskCreation(component);
 
+        // Preserve FIX-003 assignment permissions.
         ProjectMember assignee =
                 access.requireTaskAssignment(
                         ctx,
@@ -174,8 +231,8 @@ public class TaskService {
 
         TaskStatus status =
                 req.status() == null
-                    ? TaskStatus.TO_DO
-                    : req.status();
+                        ? TaskStatus.TO_DO
+                        : req.status();
 
         RevisionTask task = new RevisionTask();
 
@@ -183,9 +240,7 @@ public class TaskService {
         task.setComponent_id(component);
         task.setFeedback_id(feedback);
 
-        task.setTitle(
-                Text.clean(req.title())
-        );
+        task.setTitle(Text.clean(req.title()));
 
         task.setDescription(
                 Text.clean(req.description())
@@ -197,57 +252,52 @@ public class TaskService {
 
         task.setPriority(
                 req.priority() == null
-                    ? TaskPriority.MEDIUM
-                    : req.priority()
+                        ? TaskPriority.MEDIUM
+                        : req.priority()
         );
 
         task.setCompletedAt(
                 status == TaskStatus.DONE
-                    ? Instant.now()
-                    : null
+                        ? Instant.now()
+                        : null
         );
 
         task.setCreated_by_id(ctx.user());
 
         task = tasks.save(task);
 
-        // ======================================
-        // RECORD TASK CREATION HISTORY
-        // ======================================
-
         history.entry(
                 ctx.project(),
                 ctx.user(),
                 HistoryType.TASK,
                 "Created task \""
-                    + task.getTitle()
-                    + "\" on \""
-                    + component.getName()
-                    + "\""
-                    + (
-                        assignee == null
-                            ? ""
-                            : ", assigned to "
-                                + assignee.getName()
-                    )
-                    + (
-                        task.getDueDate() == null
-                            ? ""
-                            : ", due "
-                                + task.getDueDate()
-                    )
+                        + task.getTitle()
+                        + "\" on \""
+                        + component.getName()
+                        + "\""
+                        + (
+                            assignee == null
+                                    ? ""
+                                    : ", assigned to "
+                                        + assignee.getName()
+                        )
+                        + (
+                            task.getDueDate() == null
+                                    ? ""
+                                    : ", due "
+                                        + task.getDueDate()
+                        )
         )
         .component(component)
         .feedback(feedback)
         .task(task)
         .save();
 
-        notifyAssignee(
-                ctx,
-                task,
-                assignee
-        );
+        notifyAssignee(ctx, task, assignee);
 
+        // No manual progress write is required.
+        // The next snapshot automatically includes
+        // the newly created task.
         return snapshots.load(ctx.project())
                 .toTask(task);
     }
@@ -270,7 +320,6 @@ public class TaskService {
             boolean overdue,
             String q
     ) {
-
         AccessService.ProjectAccess ctx =
                 access.require(projectId, userId);
 
@@ -281,15 +330,12 @@ public class TaskService {
                         status
                 );
 
-        Filters.checkRange(
-                dueFrom,
-                dueTo
-        );
+        Filters.checkRange(dueFrom, dueTo);
 
         Long wantedAssignee =
                 mine
-                    ? ctx.member().getId()
-                    : assigneeId;
+                        ? ctx.member().getId()
+                        : assigneeId;
 
         ProjectSnapshot snap =
                 snapshots.load(ctx.project());
@@ -297,64 +343,67 @@ public class TaskService {
         return snap.tasks()
                 .stream()
                 .filter(task ->
-                    wanted == null
-                    || task.getStatus() == wanted
+                        wanted == null
+                        || task.getStatus() == wanted
                 )
                 .filter(task ->
-                    wantedAssignee == null
-                    || (
-                        task.getAssignee_id() != null
-                        && wantedAssignee.equals(
-                            task.getAssignee_id().getId()
+                        wantedAssignee == null
+                        || (
+                            task.getAssignee_id() != null
+                            && wantedAssignee.equals(
+                                task.getAssignee_id().getId()
+                            )
                         )
-                    )
                 )
                 .filter(task ->
-                    componentId == null
-                    || (
-                        task.getComponent_id() != null
-                        && componentId.equals(
-                            task.getComponent_id().getId()
+                        componentId == null
+                        || (
+                            task.getComponent_id() != null
+                            && componentId.equals(
+                                task.getComponent_id().getId()
+                            )
                         )
-                    )
                 )
                 .filter(task ->
-                    feedbackId == null
-                    || (
-                        task.getFeedback_id() != null
-                        && feedbackId.equals(
-                            task.getFeedback_id().getId()
+                        feedbackId == null
+                        || (
+                            task.getFeedback_id() != null
+                            && feedbackId.equals(
+                                task.getFeedback_id().getId()
+                            )
                         )
-                    )
                 )
                 .filter(task ->
-                    Filters.inRange(
-                        task.getDueDate(),
-                        dueFrom,
-                        dueTo
-                    )
+                        Filters.inRange(
+                                task.getDueDate(),
+                                dueFrom,
+                                dueTo
+                        )
                 )
                 .filter(task ->
-                    !overdue
-                    || snap.isTaskOverdue(task)
+                        !overdue
+                        || snap.isTaskOverdue(task)
                 )
                 .filter(task ->
-                    Filters.matches(
-                        q,
-                        task.getTitle(),
-                        task.getDescription()
-                    )
+                        Filters.matches(
+                                q,
+                                task.getTitle(),
+                                task.getDescription()
+                        )
                 )
                 .sorted(
-                    Comparator.comparing(
-                        RevisionTask::getDueDate,
-                        Comparator.nullsLast(
-                            Comparator.naturalOrder()
-                        )
-                    )
-                    .thenComparing(
-                        RevisionTask::getId
-                    )
+                        Comparator
+                            .comparingInt(snap::urgency)
+                            .reversed()
+                            .thenComparing(
+                                RevisionTask::getDueDate,
+                                Comparator.nullsLast(
+                                    Comparator.naturalOrder()
+                                )
+                            )
+                            .thenComparing(
+                                RevisionTask::getId
+                            )
                 )
                 .map(snap::toTask)
                 .collect(Collectors.toList());
@@ -370,7 +419,6 @@ public class TaskService {
             Long projectId,
             Long feedbackId
     ) {
-
         AccessService.ProjectAccess ctx =
                 access.require(projectId, userId);
 
@@ -399,7 +447,6 @@ public class TaskService {
             Long projectId,
             Long taskId
     ) {
-
         AccessService.ProjectAccess ctx =
                 access.require(projectId, userId);
 
@@ -414,7 +461,7 @@ public class TaskService {
     }
 
     // ==========================================
-    // UPDATE TASK
+    // UPDATE TASK METADATA
     // ==========================================
 
     public TaskResponse update(
@@ -423,7 +470,6 @@ public class TaskService {
             Long taskId,
             TaskRequest req
     ) {
-
         AccessService.ProjectAccess ctx =
                 access.require(projectId, userId);
 
@@ -434,14 +480,18 @@ public class TaskService {
                 );
 
         // Owner can update any task.
-        // Members can update their own tasks.
+        // Members can update their assigned tasks.
         access.requireTaskUpdate(ctx, task);
 
-        // Preserve component relationships.
+        validateActiveComponent(
+                task.getComponent_id()
+        );
+
+        // Preserve the section relationship.
         if (req.componentId() != null
                 && !Objects.equals(
-                    req.componentId(),
-                    task.getComponent_id().getId()
+                        req.componentId(),
+                        task.getComponent_id().getId()
                 )) {
 
             throw new BadRequestException(
@@ -450,16 +500,16 @@ public class TaskService {
             );
         }
 
-        // Preserve feedback relationships.
+        // Preserve the original feedback relationship.
         Long currentFeedbackId =
                 task.getFeedback_id() == null
-                    ? null
-                    : task.getFeedback_id().getId();
+                        ? null
+                        : task.getFeedback_id().getId();
 
         if (req.feedbackId() != null
                 && !Objects.equals(
-                    req.feedbackId(),
-                    currentFeedbackId
+                        req.feedbackId(),
+                        currentFeedbackId
                 )) {
 
             throw new BadRequestException(
@@ -473,23 +523,22 @@ public class TaskService {
 
         Long currentAssigneeId =
                 currentAssignee == null
-                    ? null
-                    : currentAssignee.getId();
+                        ? null
+                        : currentAssignee.getId();
 
         ProjectMember newAssignee =
                 currentAssignee;
 
         boolean reassigned =
                 !Objects.equals(
-                    currentAssigneeId,
-                    req.assigneeId()
+                        currentAssigneeId,
+                        req.assigneeId()
                 );
 
         if (reassigned) {
 
-            // Validate new assignments only.
-            // Existing legacy relationships are
-            // preserved until explicitly changed.
+            // Existing legacy assignments are
+            // preserved unless explicitly changed.
             newAssignee =
                     access.requireTaskAssignment(
                             ctx,
@@ -499,8 +548,8 @@ public class TaskService {
 
         TaskPriority newPriority =
                 req.priority() == null
-                    ? priorityOrDefault(task)
-                    : req.priority();
+                        ? priorityOrDefault(task)
+                        : req.priority();
 
         List<String> changes =
                 new ArrayList<>();
@@ -516,11 +565,11 @@ public class TaskService {
                 changes,
                 "assignee",
                 currentAssignee == null
-                    ? null
-                    : currentAssignee.getName(),
+                        ? null
+                        : currentAssignee.getName(),
                 newAssignee == null
-                    ? null
-                    : newAssignee.getName()
+                        ? null
+                        : newAssignee.getName()
         );
 
         Text.diff(
@@ -544,9 +593,7 @@ public class TaskService {
                 Text.clean(req.description())
         );
 
-        task.setTitle(
-                Text.clean(req.title())
-        );
+        task.setTitle(Text.clean(req.title()));
 
         task.setDescription(
                 Text.clean(req.description())
@@ -555,6 +602,12 @@ public class TaskService {
         task.setAssignee_id(newAssignee);
         task.setDueDate(req.dueDate());
         task.setPriority(newPriority);
+
+        // Metadata updates must never modify
+        // task status or completion timestamps.
+        //
+        // Reassignment changes member workload,
+        // not the section completion percentage.
 
         tasks.save(task);
 
@@ -565,10 +618,10 @@ public class TaskService {
                     ctx.user(),
                     HistoryType.TASK,
                     "Updated task \""
-                        + task.getTitle()
-                        + "\" ("
-                        + String.join("; ", changes)
-                        + ")"
+                            + task.getTitle()
+                            + "\" ("
+                            + String.join("; ", changes)
+                            + ")"
             )
             .component(task.getComponent_id())
             .feedback(task.getFeedback_id())
@@ -577,7 +630,6 @@ public class TaskService {
         }
 
         if (reassigned) {
-
             notifyAssignee(
                     ctx,
                     task,
@@ -599,7 +651,6 @@ public class TaskService {
             Long taskId,
             TaskStatusRequest req
     ) {
-
         AccessService.ProjectAccess ctx =
                 access.require(projectId, userId);
 
@@ -609,21 +660,30 @@ public class TaskService {
                         taskId
                 );
 
-        // Prevent members from changing
-        // another member's task status.
         access.requireTaskUpdate(ctx, task);
+
+        validateActiveComponent(
+                task.getComponent_id()
+        );
 
         TaskStatus before = task.getStatus();
         TaskStatus after = req.status();
 
         if (before != after) {
 
+            // Prevent reopening tasks under
+            // an already approved section.
+            validateTaskStatusChange(task, after);
+
             task.setStatus(after);
 
+            // Completing a task records its timestamp.
+            // Reopening clears the current completion
+            // timestamp while preserving history.
             task.setCompletedAt(
                     after == TaskStatus.DONE
-                        ? Instant.now()
-                        : null
+                            ? Instant.now()
+                            : null
             );
 
             tasks.save(task);
@@ -633,11 +693,11 @@ public class TaskService {
                     ctx.user(),
                     HistoryType.STATUS_CHANGE,
                     "Task \""
-                        + task.getTitle()
-                        + "\" changed from "
-                        + before.getLabel()
-                        + " to "
-                        + after.getLabel()
+                            + task.getTitle()
+                            + "\" changed from "
+                            + before.getLabel()
+                            + " to "
+                            + after.getLabel()
             )
             .component(task.getComponent_id())
             .feedback(task.getFeedback_id())
@@ -648,6 +708,10 @@ public class TaskService {
             )
             .save();
         }
+
+        // Section progress, project progress,
+        // and member statistics are recalculated
+        // dynamically by ProjectSnapshot.
 
         return snapshots.load(ctx.project())
                 .toTask(task);
@@ -662,7 +726,6 @@ public class TaskService {
             Long projectId,
             Long taskId
     ) {
-
         AccessService.ProjectAccess ctx =
                 access.require(projectId, userId);
 
@@ -672,9 +735,13 @@ public class TaskService {
                         taskId
                 );
 
-        // Only the project owner can delete tasks.
+        // Preserve owner-only archive permission.
         access.requireTaskDelete(ctx, task);
 
+        validateTaskArchive(task);
+
+        // Soft archive preserves task identity,
+        // feedback relationships and history.
         task.setArchived(true);
 
         tasks.save(task);
@@ -684,13 +751,16 @@ public class TaskService {
                 ctx.user(),
                 HistoryType.TASK,
                 "Removed (archived) task \""
-                    + task.getTitle()
-                    + "\""
+                        + task.getTitle()
+                        + "\""
         )
         .component(task.getComponent_id())
         .feedback(task.getFeedback_id())
         .task(task)
         .save();
+
+        // Archived tasks are automatically excluded
+        // from subsequent progress calculations.
     }
 
     // ==========================================
@@ -702,12 +772,11 @@ public class TaskService {
             RevisionTask task,
             ProjectMember assignee
     ) {
-
         if (assignee == null
                 || assignee.getUser() == null
                 || Objects.equals(
-                    assignee.getUser().getId(),
-                    ctx.user().getId()
+                        assignee.getUser().getId(),
+                        ctx.user().getId()
                 )) {
 
             return;
@@ -718,14 +787,14 @@ public class TaskService {
                 ctx.project(),
                 "TASK_ASSIGNED",
                 "You were assigned: "
-                    + task.getTitle()
-                    + (
-                        task.getDueDate() == null
-                            ? ""
-                            : " (due "
-                                + task.getDueDate()
-                                + ")"
-                    )
+                        + task.getTitle()
+                        + (
+                            task.getDueDate() == null
+                                    ? ""
+                                    : " (due "
+                                        + task.getDueDate()
+                                        + ")"
+                        )
         );
     }
 }
