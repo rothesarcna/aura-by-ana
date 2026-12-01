@@ -1764,12 +1764,13 @@ updateTask: (id, patch) => {
 
     markRead: async (id) => {
       try {
-        await projectApi.markNotificationRead(id);
+        const updated =
+          await projectApi.markNotificationRead(id);
 
         setNotifications((list) =>
           list.map((notification) =>
-            notification.id === id
-              ? { ...notification, read: true }
+            sameId(notification.id, id)
+              ? { ...notification, ...updated, read: true }
               : notification
           )
         );
@@ -1783,47 +1784,56 @@ updateTask: (id, patch) => {
     },
 
     markAllRead: async (category) => {
-      const ids = notifications
-        .filter(
-          (notification) =>
-            !notification.read &&
-            (
-              !category ||
+      try {
+        if (!category) {
+          const updated =
+            await projectApi.markAllNotificationsRead();
+
+          setNotifications(updated);
+          setError("");
+
+          return true;
+        }
+
+        const ids = notifications
+          .filter(
+            (notification) =>
+              !notification.read &&
               notification.category === category
+          )
+          .map((notification) => notification.id);
+
+        for (let offset = 0; offset < ids.length; offset += 500) {
+          const updated =
+            await projectApi.markNotificationsRead(
+              ids.slice(offset, offset + 500)
+            );
+
+          const updatedById = new Map(
+            updated.map((item) => [
+              String(item.id),
+              item,
+            ])
+          );
+
+          setNotifications((list) =>
+            list.map((notification) =>
+              updatedById.has(String(notification.id))
+                ? {
+                    ...notification,
+                    ...updatedById.get(String(notification.id)),
+                  }
+                : notification
             )
-        )
-        .map((notification) => notification.id);
+          );
+        }
 
-      const results = await Promise.allSettled(
-        ids.map((id) =>
-          projectApi.markNotificationRead(id)
-        )
-      );
+        setError("");
 
-      const successfulIds = new Set(
-        ids.filter(
-          (_, index) =>
-            results[index].status === "fulfilled"
-        )
-      );
-
-      setNotifications((list) =>
-        list.map((notification) =>
-          successfulIds.has(notification.id)
-            ? { ...notification, read: true }
-            : notification
-        )
-      );
-
-      if (successfulIds.size !== ids.length) {
-        return fail(
-          "Some notifications could not be marked as read."
-        );
+        return true;
+      } catch (err) {
+        return fail(errorMessage(err));
       }
-
-      setError("");
-
-      return true;
     },
 
     /* ========================================

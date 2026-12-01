@@ -27,6 +27,7 @@ public class SubmissionService {
     private final ProjectComponentRepository components;
     private final AccessService access;
     private final HistoryService history;
+    private final NotificationService notifications;
     private final SnapshotService snapshots;
 
     public SubmissionService(
@@ -34,12 +35,14 @@ public class SubmissionService {
             ProjectComponentRepository components,
             AccessService access,
             HistoryService history,
-            SnapshotService snapshots
+            SnapshotService snapshots,
+            NotificationService notifications
     ) {
         this.submissions = submissions;
         this.components = components;
         this.access = access;
         this.history = history;
+        this.notifications = notifications;
         this.snapshots = snapshots;
     }
 
@@ -221,6 +224,22 @@ public class SubmissionService {
                 after.getLabel()
         )
         .save();
+
+        notifications.notifyProject(
+                ctx.project(),
+                ctx.user(),
+                resubmission
+                        ? "WORK_RESUBMITTED"
+                        : "WORK_SUBMITTED",
+                ctx.user().getFullName()
+                        + " "
+                        + action.toLowerCase(java.util.Locale.ROOT)
+                        + " "
+                        + component.getName()
+                        + " (version "
+                        + nextVersion
+                        + ")."
+        );
 
         return toResponse(submission);
     }

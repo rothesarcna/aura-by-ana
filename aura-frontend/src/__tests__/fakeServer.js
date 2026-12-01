@@ -972,23 +972,94 @@ export function installFakeServer({
 
     /* ================= NOTIFICATIONS ================= */
 
+    const accessibleNotifications = () =>
+      s.notifications.filter((notification) => {
+        if (
+          !sameId(
+            notification.userId ?? TEST_USER.id,
+            user.id
+          )
+        ) {
+          return false;
+        }
+
+        if (notification.projectId == null) {
+          return true;
+        }
+
+        const project = s.projects.find(
+          (p) =>
+            sameId(p.id, notification.projectId) &&
+            !p.archived
+        );
+
+        return Boolean(
+          project && canAccessProject(project)
+        );
+      });
+
+    const markNotificationRead = (notification) => {
+      notification.read = true;
+      notification.readAt =
+        notification.readAt || now();
+
+      return notification;
+    };
+
     if (
       url === "/notifications" &&
       method === "get"
     ) {
-      return ok(
-        s.notifications.filter((n) => {
-          const project = s.projects.find(
-            (p) =>
-              p.id === n.projectId &&
-              !p.archived
-          );
+      return ok(accessibleNotifications());
+    }
 
-          return project
-            ? canAccessProject(project)
-            : false;
-        })
+    if (
+      url === "/notifications/read-all" &&
+      method === "patch"
+    ) {
+      const notifications =
+        accessibleNotifications();
+
+      notifications.forEach(markNotificationRead);
+
+      return ok(notifications);
+    }
+
+    if (
+      url === "/notifications/read-batch" &&
+      method === "patch"
+    ) {
+      if (
+        !Array.isArray(body?.ids) ||
+        body.ids.length === 0 ||
+        body.ids.length > 500 ||
+        body.ids.some(
+          (id) => !Number.isInteger(id) || id <= 0
+        )
+      ) {
+        fail(400, "Invalid notification IDs.");
+      }
+
+      const ids = new Set(
+        body.ids.map(String)
       );
+
+      const selected =
+        accessibleNotifications().filter(
+          (notification) =>
+            ids.has(String(notification.id))
+        );
+
+      if (selected.length !== ids.size) {
+        fail(
+          404,
+          "One or more notifications could not be found."
+        );
+      }
+
+      selected.forEach(markNotificationRead);
+
+      return ok(selected);
     }
 
     if (
@@ -997,30 +1068,21 @@ export function installFakeServer({
       )) &&
       method === "patch"
     ) {
-      const notification = s.notifications.find(
-        (n) => sameId(n.id, m[1])
-      );
+      const notification =
+        accessibleNotifications().find(
+          (n) => sameId(n.id, m[1])
+        );
 
-      const project = s.projects.find(
-        (p) =>
-          p.id === notification?.projectId &&
-          !p.archived
-      );
-
-      if (
-        !notification ||
-        !project ||
-        !canAccessProject(project)
-      ) {
+      if (!notification) {
         fail(404, "Notification not found.");
       }
 
-      notification.read = true;
-
-      return ok(notification);
+      return ok(
+        markNotificationRead(notification)
+      );
     }
 
-    /* ================= PROJECT LIST ================= */
+/* ================= PROJECT LIST ================= */
 
     if (
       method === "get" &&

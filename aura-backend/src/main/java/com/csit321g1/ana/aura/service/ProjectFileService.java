@@ -50,13 +50,16 @@ public class ProjectFileService {
 
     private final ProjectFileRepository files;
     private final AccessService access;
+    private final NotificationService notifications;
 
     public ProjectFileService(
             ProjectFileRepository files,
-            AccessService access
+            AccessService access,
+            NotificationService notifications
     ) {
         this.files = files;
         this.access = access;
+        this.notifications = notifications;
     }
 
     // ==========================================
@@ -165,6 +168,14 @@ public class ProjectFileService {
         file.setAddedBy(ctx.user());
 
         file = files.saveAndFlush(file);
+        notifications.notifyProject(
+                ctx.project(),
+                ctx.user(),
+                "DOCUMENT_ADDED",
+                ctx.user().getFullName()
+                        + " added a document: "
+                        + file.getName()
+        );
 
         return toResponse(ctx, file);
     }
@@ -264,6 +275,14 @@ public class ProjectFileService {
         file.setAddedBy(ctx.user());
 
         file = files.saveAndFlush(file);
+        notifications.notifyProject(
+                ctx.project(),
+                ctx.user(),
+                "DOCUMENT_UPLOADED",
+                ctx.user().getFullName()
+                        + " uploaded a file: "
+                        + file.getName()
+        );
 
         return toResponse(ctx, file);
     }
@@ -342,6 +361,14 @@ public class ProjectFileService {
         file.setComponent(component);
 
         file = files.saveAndFlush(file);
+        notifications.notifyProject(
+                ctx.project(),
+                ctx.user(),
+                "DOCUMENT_UPDATED",
+                ctx.user().getFullName()
+                        + " updated a document: "
+                        + file.getName()
+        );
 
         return toResponse(ctx, file);
     }
@@ -412,6 +439,15 @@ public class ProjectFileService {
         file.setArchived(true);
 
         files.saveAndFlush(file);
+
+        notifications.notifyProject(
+                ctx.project(),
+                ctx.user(),
+                "DOCUMENT_REMOVED",
+                ctx.user().getFullName()
+                        + " removed a document: "
+                        + file.getName()
+        );
     }
 
     // ==========================================

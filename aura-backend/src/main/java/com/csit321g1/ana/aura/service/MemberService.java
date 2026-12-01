@@ -31,19 +31,22 @@ public class MemberService {
     private final AccessService access;
     private final SnapshotService snapshots;
     private final HistoryService history;
+    private final NotificationService notifications;
 
     public MemberService(
             ProjectMemberRepository members,
             UserRepository users,
             AccessService access,
             SnapshotService snapshots,
-            HistoryService history
+            HistoryService history,
+            NotificationService notifications
     ) {
         this.members = members;
         this.users = users;
         this.access = access;
         this.snapshots = snapshots;
         this.history = history;
+        this.notifications = notifications;
     }
 
     // ==========================================
@@ -164,6 +167,14 @@ public class MemberService {
                         + linked.getFullName()
             ).save();
 
+            notifications.notifyProject(
+                    ctx.project(),
+                    ctx.user(),
+                    "MEMBER_REACTIVATED",
+                    linked.getFullName()
+                            + " rejoined the project."
+            );
+
             return snapshots.load(ctx.project())
                     .toMember(restored);
         }
@@ -198,7 +209,15 @@ public class MemberService {
                     + linked.getFullName()
         ).save();
 
-        return snapshots.load(ctx.project())
+        notifications.notifyProject(
+                ctx.project(),
+                ctx.user(),
+                "MEMBER_ADDED",
+                linked.getFullName()
+                        + " joined the project."
+        );
+
+return snapshots.load(ctx.project())
                 .toMember(member);
     }
 
@@ -410,7 +429,19 @@ public class MemberService {
             ).save();
         }
 
-        return snapshots.load(ctx.project())
+        if (detailsChanged) {
+            notifications.notifyProject(
+                    ctx.project(),
+                    ctx.user(),
+                    accountLinked
+                            ? "MEMBER_ADDED"
+                            : "MEMBER_UPDATED",
+                    "Membership details updated for "
+                            + member.getName()
+            );
+        }
+
+return snapshots.load(ctx.project())
                 .toMember(member);
     }
 
@@ -524,6 +555,14 @@ public class MemberService {
         member.setActive(false);
 
         members.save(member);
+
+        notifications.notifyProject(
+                ctx.project(),
+                ctx.user(),
+                "MEMBER_REMOVED",
+                member.getName()
+                        + " was removed from the project."
+        );
 
         history.entry(
                 ctx.project(),

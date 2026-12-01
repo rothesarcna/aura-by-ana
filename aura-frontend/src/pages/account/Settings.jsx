@@ -117,13 +117,13 @@ export default function Settings({ view }) {
     <>
       <Card title="Browser data">
         <p className="muted">
-          Clearing browser data removes local files and links and preferences. Server projects, notifications and member responsibilities are not deleted.
+          Clearing browser data removes local files and links and preferences. Server projects, documents, notifications and member responsibilities are not deleted.
         </p>
         <div className="btn-row">
           <button
             className="btn danger"
             onClick={() => {
-              if (window.confirm("Clear local files, links and preferences? This cannot be undone.")) {
+              if (window.confirm("Clear browser-local preferences? This cannot be undone.")) {
                 actions.resetData();
               }
             }}

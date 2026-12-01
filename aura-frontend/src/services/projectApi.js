@@ -437,18 +437,35 @@ export const deriveRevisions = (
 // NOTIFICATIONS
 // ==========================================
 
-const NOTE_CATEGORY = {
+const NOTE_CATEGORY = Object.freeze({
   NEW_FEEDBACK: "feedback",
   CLARIFICATION: "feedback",
   CLARIFICATION_PENDING: "feedback",
+
   TASK_ASSIGNED: "team",
-  STATUS_CHANGED: "approval",
   TASK_OVERDUE: "reminder",
   TASK_DUE_SOON: "reminder",
+
+  STATUS_CHANGED: "approval",
+  WORK_SUBMITTED: "approval",
+  WORK_RESUBMITTED: "approval",
+
   DEADLINE: "deadline",
-};
+  SECTION_OVERDUE: "deadline",
+
+  DOCUMENT_ADDED: "team",
+  DOCUMENT_UPLOADED: "team",
+  DOCUMENT_UPDATED: "team",
+  DOCUMENT_REMOVED: "team",
+
+  MEMBER_ADDED: "team",
+  MEMBER_REACTIVATED: "team",
+  MEMBER_UPDATED: "team",
+  MEMBER_REMOVED: "team",
+});
 
 export const mapNotification = (n) => ({
+  type: n.type || "",
   id: sid(n.id),
 
   category:
@@ -942,6 +959,22 @@ export const projectApi = {
   markNotificationRead: (id) =>
     data(
       api.patch(`/notifications/${id}/read`)
+    ).then(mapNotification),
+
+  markNotificationsRead: (ids) =>
+    data(
+      api.patch("/notifications/read-batch", {
+        ids: ids.map(Number),
+      })
+    ).then((list) =>
+      list.map(mapNotification)
+    ),
+
+  markAllNotificationsRead: () =>
+    data(
+      api.patch("/notifications/read-all")
+    ).then((list) =>
+      list.map(mapNotification)
     ),
 
   // ========================================
