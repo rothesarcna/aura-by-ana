@@ -1,117 +1,806 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { useProject } from "../../context/ProjectContext";
 import { Card, Empty, formatDate } from "../../components/ui";
 
-const KIND_BY_VIEW = { uploaded: "file", links: "link", references: "reference" };
-const ICON = { file: "📄", link: "🔗", reference: "📚" };
-const LABEL = { file: "file", link: "document link", reference: "reference material" };
+const KIND_BY_VIEW = {
+  uploaded: "file",
+  links: "link",
+  references: "reference",
+};
 
-const formatSize = (b) => (b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+const ICON = {
+  file: "📄",
+  link: "🔗",
+  reference: "📚",
+};
+
+const LABEL = {
+  file: "file",
+  link: "document link",
+  reference: "reference material",
+};
+
+const MAX_FILE_SIZE = 5 * 1024 * 1024;
+
+const ALLOWED_EXTENSIONS = [
+  "pdf",
+  "doc",
+  "docx",
+  "xls",
+  "xlsx",
+  "ppt",
+  "pptx",
+  "txt",
+  "csv",
+  "png",
+  "jpg",
+  "jpeg",
+];
+
+const ACCEPT = ALLOWED_EXTENSIONS
+  .map((extension) => `.${extension}`)
+  .join(",");
+
+const EMPTY_FORM = {
+  name: "",
+  url: "",
+  componentId: "",
+};
+
+const sameId = (a, b) =>
+  String(a ?? "") === String(b ?? "");
+
+function safeUrl(value) {
+  try {
+    const url = new URL(String(value || "").trim());
+
+    if (
+      !["http:", "https:"].includes(url.protocol) ||
+      !url.hostname ||
+      url.username ||
+      url.password
+    ) {
+      return "";
+    }
+
+    return url.href;
+  } catch {
+    return "";
+  }
+}
+
+function formatSize(bytes) {
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  }
+
+  if (bytes >= 1024) {
+    return `${(bytes / 1024).toFixed(1)} KB`;
+  }
+
+  return `${bytes} B`;
+}
+
+function SectionOptions({ components, currentId = "" }) {
+  return (
+    <>
+      <option value="">— Not connected —</option>
+
+      {components
+        .filter(
+          (component) =>
+            !component.archived ||
+            sameId(component.id, currentId)
+        )
+        .map((component) => (
+          <option
+            key={component.id}
+            value={component.id}
+            disabled={component.archived}
+          >
+            {component.name}
+            {component.archived ? " (Archived)" : ""}
+          </option>
+        ))}
+    </>
+  );
+}
 
 function FileRow({ f }) {
-  const { data, actions } = useProject();
+  const { data, actions, compName } = useProject();
+
+  const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const [error, setError] = useState("");
+
+  const [draft, setDraft] = useState({
+    name: f.name || "",
+    url: f.url || "",
+    componentId: f.componentId || "",
+  });
+
+  const isSubmission = Boolean(f.isSubmission);
+  const canEdit = !isSubmission && f.canEdit;
+  const canDelete = !isSubmission && f.canDelete;
+
+  const url = safeUrl(f.url);
+
+  const execute = async (operation, message) => {
+    setBusy(true);
+    setError("");
+
+    try {
+      const result = await operation();
+
+      if (result === null || result === false) {
+        setError(message);
+        return false;
+      }
+
+      return true;
+    } catch (err) {
+      setError(err.message || message);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const startEditing = () => {
+    setDraft({
+      name: f.name || "",
+      url: f.url || "",
+      componentId: f.componentId || "",
+    });
+
+    setError("");
+    setEditing(true);
+  };
+
+  const save = async (event) => {
+    event.preventDefault();
+
+    const name = draft.name.trim();
+
+    if (!name || name.length > 255) {
+      setError("Enter a document name of up to 255 characters.");
+      return;
+    }
+
+    const nextUrl =
+      f.kind === "file" ? "" : safeUrl(draft.url);
+
+    if (f.kind !== "file" && !nextUrl) {
+      setError("Enter a valid HTTP or HTTPS URL.");
+      return;
+    }
+
+    const success = await execute(
+      () =>
+        actions.updateFile(f.id, {
+          name,
+          url: nextUrl,
+          componentId: draft.componentId,
+        }),
+      "The document could not be updated."
+    );
+
+    if (success) {
+      setEditing(false);
+    }
+  };
+
+  const changeComponent = (event) => {
+    const componentId = event.target.value;
+
+    return execute(
+      () => actions.setFileComponent(f.id, componentId),
+      "The document could not be reassigned."
+    );
+  };
+
+  const download = () =>
+    execute(
+      () => actions.downloadFile(f.id),
+      "The file could not be downloaded."
+    );
+
+  const remove = async () => {
+    const success = await execute(
+      () => actions.removeFile(f.id),
+      "The document could not be removed."
+    );
+
+    if (success) {
+      setConfirmRemove(false);
+    }
+  };
+
   return (
-    <div className="file-row">
-      <span className="file-icon">{ICON[f.kind]}</span>
-      <div className="file-main">
-        {f.url ? <a href={f.url} target="_blank" rel="noreferrer">{f.name}</a> : <strong>{f.name}</strong>}
-        <small className="muted">{f.addedBy} · {formatDate(f.date)}{f.size && ` · ${f.size}`}</small>
+    <div>
+      <div className="file-row">
+        <span className="file-icon">
+          {ICON[f.kind] || "📄"}
+        </span>
+
+        <div className="file-main">
+          {url ? (
+            <a
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {f.name}
+            </a>
+          ) : (
+            <strong>{f.name}</strong>
+          )}
+
+          <small className="muted">
+            {f.addedBy || "Unknown uploader"}
+            {f.date && ` · ${formatDate(f.date)}`}
+            {f.size && ` · ${f.size}`}
+          </small>
+
+          {isSubmission && (
+            <small className="muted">
+              Formal submission · Read-only
+            </small>
+          )}
+
+          {isSubmission && f.componentId && (
+            <Link
+              to={`/dashboard/components/details?id=${f.componentId}`}
+            >
+              View submission history
+            </Link>
+          )}
+        </div>
+
+        {canEdit ? (
+          <select
+            value={f.componentId || ""}
+            onChange={changeComponent}
+            disabled={busy || editing}
+            aria-label="Connected component"
+          >
+            <SectionOptions
+              components={data.components}
+              currentId={f.componentId}
+            />
+          </select>
+        ) : (
+          <small className="muted">
+            {f.componentId
+              ? compName(f.componentId)
+              : "Not connected"}
+          </small>
+        )}
+
+        {!isSubmission && f.kind === "file" && (
+          <button
+            type="button"
+            className="btn ghost small"
+            onClick={download}
+            disabled={busy}
+          >
+            Download
+          </button>
+        )}
+
+        {canEdit && (
+          <button
+            type="button"
+            className="btn ghost small"
+            onClick={startEditing}
+            disabled={busy}
+          >
+            Edit
+          </button>
+        )}
+
+        {canDelete && (
+          <button
+            type="button"
+            className="btn ghost small"
+            aria-label="Remove"
+            onClick={() => setConfirmRemove(true)}
+            disabled={busy}
+          >
+            ✕
+          </button>
+        )}
       </div>
-      <select
-        value={f.componentId}
-        onChange={(e) => actions.setFileComponent(f.id, e.target.value)}
-        aria-label="Connected component"
-      >
-        <option value="">— Not connected —</option>
-        {data.components.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-      </select>
-      <button className="btn ghost small" onClick={() => actions.removeFile(f.id)} aria-label="Remove">✕</button>
+
+      {error && (
+        <div className="alert error" role="alert">
+          {error}
+        </div>
+      )}
+
+      {editing && (
+        <form className="form row" onSubmit={save}>
+          <label>
+            Document name
+            <input
+              value={draft.name}
+              maxLength={255}
+              required
+              disabled={busy}
+              onChange={(event) =>
+                setDraft({
+                  ...draft,
+                  name: event.target.value,
+                })
+              }
+            />
+          </label>
+
+          {f.kind !== "file" && (
+            <label>
+              Document URL
+              <input
+                value={draft.url}
+                maxLength={2048}
+                required
+                disabled={busy}
+                onChange={(event) =>
+                  setDraft({
+                    ...draft,
+                    url: event.target.value,
+                  })
+                }
+              />
+            </label>
+          )}
+
+          <label>
+            Connect to component
+            <select
+              value={draft.componentId}
+              disabled={busy}
+              onChange={(event) =>
+                setDraft({
+                  ...draft,
+                  componentId: event.target.value,
+                })
+              }
+            >
+              <SectionOptions
+                components={data.components}
+                currentId={f.componentId}
+              />
+            </select>
+          </label>
+
+          <button
+            className="btn"
+            type="submit"
+            disabled={busy}
+          >
+            {busy ? "Saving..." : "Save changes"}
+          </button>
+
+          <button
+            className="btn ghost"
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setEditing(false);
+              setError("");
+            }}
+          >
+            Cancel
+          </button>
+        </form>
+      )}
+
+      {confirmRemove && (
+        <div className="alert">
+          <p>
+            Remove "{f.name}" from the project?
+            Formal submission records will not be affected.
+          </p>
+
+          <button
+            className="btn"
+            type="button"
+            disabled={busy}
+            onClick={remove}
+          >
+            {busy ? "Removing..." : "Confirm removal"}
+          </button>
+
+          <button
+            className="btn ghost"
+            type="button"
+            disabled={busy}
+            onClick={() => setConfirmRemove(false)}
+          >
+            Cancel
+          </button>
+        </div>
+      )}
     </div>
   );
 }
 
 function AddForm({ kind }) {
   const { data, actions } = useProject();
-  const [form, setForm] = useState({ name: "", url: "", size: "", componentId: "" });
-  const [error, setError] = useState("");
 
-  const submit = (e) => {
-    e.preventDefault();
-    if (!form.name.trim()) return setError(kind === "file" ? "Choose a file first." : "Enter a title.");
-    let url = form.url.trim();
-    if (kind !== "file") {
-      try {
-        url = new URL(/^https?:\/\//.test(url) ? url : `https://${url}`).href;
-      } catch {
-        return setError("Enter a valid URL.");
-      }
-    }
-    actions.addFile({ kind, name: form.name.trim(), url, size: form.size, componentId: form.componentId });
-    setForm({ name: "", url: "", size: "", componentId: "" });
+  const [form, setForm] = useState({ ...EMPTY_FORM });
+  const [file, setFile] = useState(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const fileInput = useRef(null);
+
+  const patch = (key, value) =>
+    setForm((previous) => ({
+      ...previous,
+      [key]: value,
+    }));
+
+  const selectFile = (event) => {
+    const selected = event.target.files?.[0];
+
     setError("");
-    e.target.reset();
+    setFile(null);
+
+    if (!selected) return;
+
+    if (!selected.size) {
+      setError("Select a non-empty file.");
+      event.target.value = "";
+      return;
+    }
+
+    if (selected.size > MAX_FILE_SIZE) {
+      setError("Files cannot exceed 5 MB.");
+      event.target.value = "";
+      return;
+    }
+
+    const extension = selected.name
+      .split(".")
+      .pop()
+      .toLowerCase();
+
+    if (!ALLOWED_EXTENSIONS.includes(extension)) {
+      setError("This file type is not supported.");
+      event.target.value = "";
+      return;
+    }
+
+    setFile(selected);
+    patch("name", selected.name);
+  };
+
+  const submit = async (event) => {
+    event.preventDefault();
+
+    if (busy) return;
+
+    setError("");
+
+    const name = form.name.trim();
+
+    if (!name || name.length > 255) {
+      setError("Enter a document name of up to 255 characters.");
+      return;
+    }
+
+    if (kind === "file" && !file) {
+      setError("Choose a file first.");
+      return;
+    }
+
+    const url =
+      kind === "file" ? "" : safeUrl(form.url);
+
+    if (kind !== "file" && !url) {
+      setError("Enter a valid HTTP or HTTPS URL.");
+      return;
+    }
+
+    setBusy(true);
+
+    try {
+      const result = await actions.addFile({
+        kind,
+        name,
+        url,
+        file,
+        componentId: form.componentId,
+      });
+
+      if (result === null || result === false) {
+        setError(
+          "The document could not be saved. Please check the details and try again."
+        );
+        return;
+      }
+
+      setForm({ ...EMPTY_FORM });
+      setFile(null);
+
+      if (fileInput.current) {
+        fileInput.current.value = "";
+      }
+    } catch (err) {
+      setError(
+        err.message || "The document could not be saved."
+      );
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
     <Card title={`Add ${LABEL[kind]}`}>
       <form className="form row" onSubmit={submit}>
-        {error && <div className="alert error full">{error}</div>}
+        {error && (
+          <div className="alert error full" role="alert">
+            {error}
+          </div>
+        )}
+
         {kind === "file" ? (
-          <label>File
-            <input
-              type="file"
-              onChange={(e) => {
-                const f = e.target.files[0];
-                if (f) setForm({ ...form, name: f.name, size: formatSize(f.size) });
-              }}
-            />
-          </label>
+          <>
+            <label>
+              File
+              <input
+                ref={fileInput}
+                type="file"
+                accept={ACCEPT}
+                disabled={busy}
+                onChange={selectFile}
+              />
+
+              <small className="muted">
+                Maximum 5 MB. Documents, spreadsheets,
+                presentations, text files and images.
+              </small>
+
+              {file && (
+                <small className="muted">
+                  {file.name} · {formatSize(file.size)}
+                </small>
+              )}
+            </label>
+
+            <label>
+              Document name
+              <input
+                value={form.name}
+                maxLength={255}
+                disabled={busy}
+                onChange={(event) =>
+                  patch("name", event.target.value)
+                }
+              />
+            </label>
+          </>
         ) : (
           <>
-            <label>Title<input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
-            <label>URL<input value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} placeholder="https://…" /></label>
+            <label>
+              Title
+              <input
+                value={form.name}
+                maxLength={255}
+                required
+                disabled={busy}
+                onChange={(event) =>
+                  patch("name", event.target.value)
+                }
+              />
+            </label>
+
+            <label>
+              URL
+              <input
+                value={form.url}
+                maxLength={2048}
+                required
+                disabled={busy}
+                placeholder="https://…"
+                onChange={(event) =>
+                  patch("url", event.target.value)
+                }
+              />
+            </label>
           </>
         )}
-        <label>Connect to component
-          <select value={form.componentId} onChange={(e) => setForm({ ...form, componentId: e.target.value })}>
-            <option value="">— Not connected —</option>
-            {data.components.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+
+        <label>
+          Connect to component
+          <select
+            value={form.componentId}
+            disabled={busy}
+            onChange={(event) =>
+              patch("componentId", event.target.value)
+            }
+          >
+            <SectionOptions
+              components={data.components}
+            />
           </select>
         </label>
-        <button className="btn" type="submit">Add</button>
+
+        <button
+          className="btn"
+          type="submit"
+          disabled={busy}
+        >
+          {busy
+            ? kind === "file"
+              ? "Uploading..."
+              : "Saving..."
+            : "Add"}
+        </button>
       </form>
     </Card>
   );
 }
 
 export default function Files({ view }) {
-  const { data } = useProject();
-  const { files, components } = data;
+  const { data, permissions, error } = useProject();
+
+  const [query, setQuery] = useState("");
+
+  const files = data.files || [];
+  const components = data.components || [];
+
+  const filtered = files.filter((file) => {
+    const text = [
+      file.name,
+      file.url,
+      file.addedBy,
+      file.originalFilename,
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+
+    return text.includes(query.trim().toLowerCase());
+  });
+
+  const search = (
+    <Card>
+      <div className="form">
+        <label>
+          Search documents
+          <input
+            value={query}
+            placeholder="Search by name, URL or uploader..."
+            onChange={(event) =>
+              setQuery(event.target.value)
+            }
+          />
+        </label>
+      </div>
+    </Card>
+  );
+
+  const serverError = error && (
+    <div className="alert error" role="alert">
+      {error}
+    </div>
+  );
 
   if (view === "by-component") {
     const groups = [
-      ...components.map((c) => ({ key: c.id, title: c.name, items: files.filter((f) => f.componentId === c.id) })),
-      { key: "none", title: "Not connected to a component", items: files.filter((f) => !f.componentId) },
-    ];
+      ...components
+        .filter(
+          (component) =>
+            !component.archived ||
+            filtered.some((file) =>
+              sameId(file.componentId, component.id)
+            )
+        )
+        .map((component) => ({
+          key: component.id,
+          title: component.name,
+          items: filtered.filter((file) =>
+            sameId(file.componentId, component.id)
+          ),
+        })),
+
+      {
+        key: "none",
+        title: "Not connected to a component",
+        items: filtered.filter(
+          (file) => !file.componentId
+        ),
+      },
+
+      {
+        key: "unavailable",
+        title: "Unavailable sections",
+        items: filtered.filter(
+          (file) =>
+            file.componentId &&
+            !components.some((component) =>
+              sameId(component.id, file.componentId)
+            )
+        ),
+      },
+    ].filter(
+      (group) =>
+        group.key !== "unavailable" ||
+        group.items.length > 0
+    );
+
     return (
       <>
-        {groups.map((g) => (
-          <Card key={g.key} title={`${g.title} (${g.items.length})`}>
-            {g.items.length ? g.items.map((f) => <FileRow key={f.id} f={f} />) : <Empty text="No files connected." />}
+        {serverError}
+        {search}
+
+        {groups.map((group) => (
+          <Card
+            key={group.key}
+            title={`${group.title} (${group.items.length})`}
+          >
+            {group.items.length ? (
+              group.items.map((file) => (
+                <FileRow key={file.id} f={file} />
+              ))
+            ) : (
+              <Empty text="No files connected." />
+            )}
           </Card>
         ))}
       </>
     );
   }
 
-  const kind = KIND_BY_VIEW[view];
-  const items = files.filter((f) => f.kind === kind);
+  const kind = KIND_BY_VIEW[view] || "file";
+
+  const items = filtered.filter(
+    (file) => file.kind === kind && !file.isSubmission
+  );
+
+  const submissions = filtered.filter(
+    (file) => file.kind === kind && file.isSubmission
+  );
+
   return (
     <>
-      <AddForm kind={kind} />
+      {serverError}
+
+      {permissions.canAccess && (
+        <AddForm
+          key={`${data.project?.id}-${kind}`}
+          kind={kind}
+        />
+      )}
+
+      {search}
+
       <Card title={`All ${LABEL[kind]}s (${items.length})`}>
-        {items.length ? items.map((f) => <FileRow key={f.id} f={f} />) : <Empty text="Nothing added yet." />}
+        {items.length ? (
+          items.map((file) => (
+            <FileRow key={file.id} f={file} />
+          ))
+        ) : (
+          <Empty text="Nothing added yet." />
+        )}
       </Card>
+
+      {submissions.length > 0 && (
+        <Card title={`Formal submissions (${submissions.length})`}>
+          <p className="muted">
+            Submission records are managed through their
+            respective project sections.
+          </p>
+
+          {submissions.map((file) => (
+            <FileRow key={file.id} f={file} />
+          ))}
+        </Card>
+      )}
     </>
   );
-}
+}

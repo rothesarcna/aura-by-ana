@@ -1,5 +1,7 @@
 package com.csit321g1.ana.aura.controller;
 
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+
 import com.csit321g1.ana.aura.dto.SubmissionDtos.SubmissionRequest;
 import com.csit321g1.ana.aura.dto.SubmissionDtos.SubmissionResponse;
 import com.csit321g1.ana.aura.service.SubmissionService;
@@ -10,7 +12,6 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -28,7 +29,7 @@ public class SubmissionController {
 
     @PostMapping("/components/{componentId}/submissions")
     public ResponseEntity<SubmissionResponse> create(
-            @RequestHeader(value = ApiHeaders.USER_ID, required = false) Long userId,
+            @AuthenticationPrincipal(expression = "T(java.lang.Long).valueOf(#this)") Long userId,
             @PathVariable Long projectId, @PathVariable Long componentId,
             @Valid @RequestBody SubmissionRequest body) {
         return ResponseEntity.status(HttpStatus.CREATED).body(service.add(userId, projectId, componentId, body));
@@ -36,7 +37,7 @@ public class SubmissionController {
 
     @GetMapping("/submissions")
     public ResponseEntity<List<SubmissionResponse>> list(
-            @RequestHeader(value = ApiHeaders.USER_ID, required = false) Long userId,
+            @AuthenticationPrincipal(expression = "T(java.lang.Long).valueOf(#this)") Long userId,
             @PathVariable Long projectId) {
         return ResponseEntity.ok(service.listForProject(userId, projectId));
     }

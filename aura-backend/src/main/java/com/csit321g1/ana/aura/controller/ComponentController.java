@@ -1,5 +1,7 @@
 package com.csit321g1.ana.aura.controller;
 
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+
 import com.csit321g1.ana.aura.dto.ComponentDtos.ComponentRequest;
 import com.csit321g1.ana.aura.dto.ComponentDtos.ComponentResponse;
 import com.csit321g1.ana.aura.dto.ComponentDtos.StatusChangeRequest;
@@ -15,7 +17,6 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -36,7 +37,7 @@ public class ComponentController {
 
     @PostMapping
     public ResponseEntity<ComponentResponse> create(
-            @RequestHeader(value = ApiHeaders.USER_ID, required = false) Long userId,
+            @AuthenticationPrincipal(expression = "T(java.lang.Long).valueOf(#this)") Long userId,
             @PathVariable("projectId") Long projectId,
             @Valid @RequestBody ComponentRequest body) {
         return ResponseEntity.status(HttpStatus.CREATED).body(service.create(userId, projectId, body));
@@ -45,7 +46,7 @@ public class ComponentController {
     // GET /api/projects/{id}/components?status=For Revision&dueFrom=2026-11-01&dueTo=2026-11-30&ownerId=3&q=chapter
     @GetMapping
     public ResponseEntity<List<ComponentResponse>> list(
-            @RequestHeader(value = ApiHeaders.USER_ID, required = false) Long userId,
+            @AuthenticationPrincipal(expression = "T(java.lang.Long).valueOf(#this)") Long userId,
             @PathVariable("projectId") Long projectId,
             @RequestParam(name = "status", required = false) String status,
             @RequestParam(name = "dueFrom", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dueFrom,
@@ -57,7 +58,7 @@ public class ComponentController {
 
     @GetMapping("/{componentId}")
     public ResponseEntity<ComponentResponse> get(
-            @RequestHeader(value = ApiHeaders.USER_ID, required = false) Long userId,
+            @AuthenticationPrincipal(expression = "T(java.lang.Long).valueOf(#this)") Long userId,
             @PathVariable("projectId") Long projectId,
             @PathVariable("componentId") Long componentId) {
         return ResponseEntity.ok(service.get(userId, projectId, componentId));
@@ -65,7 +66,7 @@ public class ComponentController {
 
     @PutMapping("/{componentId}")
     public ResponseEntity<ComponentResponse> update(
-            @RequestHeader(value = ApiHeaders.USER_ID, required = false) Long userId,
+            @AuthenticationPrincipal(expression = "T(java.lang.Long).valueOf(#this)") Long userId,
             @PathVariable("projectId") Long projectId,
             @PathVariable("componentId") Long componentId,
             @Valid @RequestBody ComponentRequest body) {
@@ -74,7 +75,7 @@ public class ComponentController {
 
     @PatchMapping("/{componentId}/status")
     public ResponseEntity<ComponentResponse> changeStatus(
-            @RequestHeader(value = ApiHeaders.USER_ID, required = false) Long userId,
+            @AuthenticationPrincipal(expression = "T(java.lang.Long).valueOf(#this)") Long userId,
             @PathVariable("projectId") Long projectId,
             @PathVariable("componentId") Long componentId,
             @Valid @RequestBody StatusChangeRequest body) {
@@ -83,7 +84,7 @@ public class ComponentController {
 
     @DeleteMapping("/{componentId}")
     public ResponseEntity<Map<String, String>> delete(
-            @RequestHeader(value = ApiHeaders.USER_ID, required = false) Long userId,
+            @AuthenticationPrincipal(expression = "T(java.lang.Long).valueOf(#this)") Long userId,
             @PathVariable("projectId") Long projectId,
             @PathVariable("componentId") Long componentId) {
         service.delete(userId, projectId, componentId);

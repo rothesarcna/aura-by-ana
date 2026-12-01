@@ -1,12 +1,13 @@
 package com.csit321g1.ana.aura.controller;
 
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+
 import com.csit321g1.ana.aura.service.AssistantService;
 import com.csit321g1.ana.aura.service.AssistantService.SuggestionResponse;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -23,13 +24,13 @@ public class AssistantController {
     }
 
     @PostMapping("/{mode}")
-    public SuggestionResponse ask(@RequestHeader(value = ApiHeaders.USER_ID, required = false) Long userId,
+    public SuggestionResponse ask(@AuthenticationPrincipal(expression = "T(java.lang.Long).valueOf(#this)") Long userId,
                                   @PathVariable Long projectId, @PathVariable String mode) {
         return service.ask(userId, projectId, mode);
     }
 
     @PatchMapping("/suggestions/{id}")
-    public SuggestionResponse review(@RequestHeader(value = ApiHeaders.USER_ID, required = false) Long userId,
+    public SuggestionResponse review(@AuthenticationPrincipal(expression = "T(java.lang.Long).valueOf(#this)") Long userId,
                                      @PathVariable Long projectId, @PathVariable Long id,
                                      @RequestBody Map<String, String> body) {
         return service.review(userId, projectId, id, body.get("status"), body.get("text"));

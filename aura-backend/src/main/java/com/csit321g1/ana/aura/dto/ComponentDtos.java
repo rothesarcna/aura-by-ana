@@ -1,3 +1,4 @@
+
 package com.csit321g1.ana.aura.dto;
 
 import com.csit321g1.ana.aura.model.ComponentType;
@@ -17,37 +18,99 @@ public final class ComponentDtos {
     private ComponentDtos() {
     }
 
-    /** Every component needs a deadline. "status" is only used on create; change it later with PATCH .../status. */
+    /**
+     * Section creation and metadata update request.
+     *
+     * Progress is retained for backward compatibility
+     * but is no longer used to determine completion.
+     *
+     * Section progress is calculated from active tasks.
+     */
     public record ComponentRequest(
-            @NotBlank @Size(max = 200) String name,
-            @Size(max = 5000) String description,
-            ComponentType type,
-            @NotNull @JsonAlias("due") LocalDate dueDate,
-            @Min(0) @Max(100) Integer progress,
-            Long ownerId,
-            WorkStatus status) {
-    }
 
-    public record StatusChangeRequest(
-            @NotNull WorkStatus status,
-            @Size(max = 1000) String note) {
-    }
-
-    public record ComponentResponse(
-            Long id,
-            Long projectId,
+            @NotBlank
+            @Size(max = 200)
             String name,
+
+            @Size(max = 5000)
             String description,
+
             ComponentType type,
-            WorkStatus status,
+
+            @NotNull
+            @JsonAlias("due")
             LocalDate dueDate,
-            int progress,
+
+            @Deprecated
+            @Min(0)
+            @Max(100)
+            Integer progress,
+
             Long ownerId,
+
+            WorkStatus status
+
+    ) {
+    }
+
+    /**
+     * Workflow status remains separate from
+     * automatic task completion progress.
+     */
+    public record StatusChangeRequest(
+
+            @NotNull
+            WorkStatus status,
+
+            @Size(max = 1000)
+            String note
+
+    ) {
+    }
+
+    /**
+     * Server-calculated section progress and
+     * actual task completion statistics.
+     */
+    public record ComponentResponse(
+
+            Long id,
+
+            Long projectId,
+
+            String name,
+
+            String description,
+
+            ComponentType type,
+
+            WorkStatus status,
+
+            LocalDate dueDate,
+
+            int progress,
+
+            Long ownerId,
+
             String ownerName,
+
             boolean overdue,
+
             int openFeedbackCount,
+
             int openTaskCount,
+
             Instant createdAt,
-            Instant updatedAt) {
+
+            Instant updatedAt,
+
+            // Automatic progress statistics.
+            int totalTaskCount,
+
+            int completedTaskCount,
+
+            boolean approvalConflict
+
+    ) {
     }
 }

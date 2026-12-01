@@ -1,69 +1,156 @@
+import { useState } from "react";
 import { useProject } from "../../context/ProjectContext";
 import { Card, Empty, formatDate } from "../../components/ui";
 
-const CATEGORY = {
+const CATEGORY = Object.freeze({
   "new-feedback": "feedback",
   reminders: "reminder",
   deadlines: "deadline",
   approvals: "approval",
   "team-activity": "team",
-};
+});
 
-const ICON = { 
-  feedback: "💬", 
-  reminder: "⏰", 
-  deadline: "📅", 
-  approval: "✅", 
-  team: "👥" 
-};
+const ICON = Object.freeze({
+  feedback: "💬",
+  reminder: "⏰",
+  deadline: "📅",
+  approval: "✅",
+  team: "👥",
+});
 
 export default function Notifications({ view }) {
-  const { data = {}, settings = {}, actions = {} } = useProject();
-  const cat = CATEGORY[view] || "feedback";
+  const {
+    data = {},
+    settings = {},
+    actions = {},
+  } = useProject();
 
-  // Safe fallback if notifications or settings are missing/uninitialized
-  const notificationsList = data?.notifications || [];
-  const items = notificationsList
-    .filter((n) => n?.category === cat)
-    .sort((a, b) => (b?.date || "").localeCompare(a?.date || ""));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
 
-  if (settings?.notify?.[cat] === false) {
+  const category = CATEGORY[view] || "feedback";
+
+  const items = (data.notifications || [])
+    .filter(
+      (notification) =>
+        notification.category === category
+    )
+    .sort(
+      (a, b) =>
+        String(b.date || "").localeCompare(
+          String(a.date || "")
+        )
+    );
+
+  const unreadCount = items.filter(
+    (notification) => !notification.read
+  ).length;
+
+  const execute = async (operation) => {
+    if (busy) return;
+
+    setBusy(true);
+    setError("");
+
+    try {
+      const result = await operation();
+
+      if (result === null || result === false) {
+        setError(
+          "Unable to update notifications. Please try again."
+        );
+      }
+    } catch {
+      setError(
+        "Unable to update notifications. Please try again."
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (settings.notify?.[category] === false) {
     return (
       <Card>
-        <Empty text="This notification type is turned off in Settings → Notification Preferences." />
+        <Empty
+          text="This notification type is turned off in Settings → Notification Preferences."
+        />
       </Card>
     );
   }
-
-  const unreadCount = items.filter((n) => !n?.read).length;
 
   return (
     <Card
       title={`${unreadCount} unread`}
       action={
-        <button className="btn ghost small" onClick={() => actions?.markAllRead?.(cat)}>
-          Mark all as read
+        <button
+          type="button"
+          className="btn ghost small"
+          disabled={busy || unreadCount === 0}
+          onClick={() =>
+            execute(() =>
+              actions.markAllRead(category)
+            )
+          }
+        >
+          {busy
+            ? "Updating..."
+            : "Mark all as read"}
         </button>
       }
     >
-      {items.length === 0 && <Empty text="No notifications." />}
-      {items.map((n) => (
+      {error && (
+        <p role="alert" className="muted">
+          {error}
+        </p>
+      )}
+
+      {items.length === 0 && (
+        <Empty text="No notifications." />
+      )}
+
+      {items.map((notification) => (
         <button
-          key={n.id}
-          className={`notif ${n.read ? "" : "unread"}`}
-          onClick={() => actions?.markRead?.(n.id)}
+          key={notification.id}
+          type="button"
+          className={`notif ${
+            notification.read ? "" : "unread"
+          }`}
+          disabled={busy || notification.read}
+          onClick={() =>
+            execute(() =>
+              actions.markRead(notification.id)
+            )
+          }
+          aria-label={
+            notification.read
+              ? notification.text
+              : `Mark as read: ${notification.text}`
+          }
         >
-          <span>{ICON[n.category] || "🔔"}</span>
+          <span aria-hidden="true">
+            {ICON[notification.category] || "🔔"}
+          </span>
+
           <span className="notif-text">
-            {n.text}
+            {notification.text}
+
             <small className="muted">
-              {n.projectTitle ? `${n.projectTitle} · ` : ""}
-              {n.date ? formatDate(n.date) : ""}
+              {notification.projectTitle
+                ? `${notification.projectTitle} · `
+                : ""}
+
+              {notification.date
+                ? formatDate(notification.date)
+                : ""}
             </small>
           </span>
-          {!n.read && <i className="dot" />}
+
+          {!notification.read && (
+            <i className="dot" aria-hidden="true" />
+          )}
         </button>
       ))}
     </Card>
   );
-}
+}

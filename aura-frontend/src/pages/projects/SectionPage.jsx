@@ -1,59 +1,183 @@
-import { Link, Navigate, useLocation, useParams } from "react-router-dom";
+import { lazy, Suspense } from "react";
+
+import {
+  Link,
+  Navigate,
+  useLocation,
+  useParams,
+} from "react-router-dom";
+
 import { findSection } from "../../config/navigation";
 import { useProject } from "../../context/ProjectContext";
-
-import Overview from "../dashboard/Overview";
-import Components from "../../components/common/Components";
-import Feedback from "../feedback/Feedback";
-import Revisions from "../revisions/Revisions";
-import Files from "../submissions/Files";
-import History from "../revisions/History";
-import Team from "../team/Team";
-import Account from "../account/Account";
-import Notifications from "../dashboard/Notifications";
-import Settings from "../account/Settings";
-import Help from "../help/Help";
-import ProjectSettings from "./ProjectSettings";
 import { Card, Empty } from "../../components/ui";
 
-function renderPage(sid, vid) {
-  switch (sid) {
-    case "overview": return <Overview />;
-    case "components": return <Components view={vid} />;
-    case "feedback": return <Feedback view={vid} />;
-    case "revisions": return <Revisions view={vid} />;
-    case "files": return <Files view={vid} />;
-    case "history": return <History view={vid} />;
-    case "team": return <Team view={vid} />;
-    case "account": return <Account view={vid} />;
-    case "notifications": return <Notifications view={vid} />;
-    case "settings": return <Settings view={vid} />;
-    case "help": return <Help view={vid} />;
-    case "project-settings": return <ProjectSettings />;
-    default: return null;
-  }
+/* ==========================================
+   LAZY-LOADED WORKSPACE MODULES
+========================================== */
+
+const Overview = lazy(
+  () => import("../dashboard/Overview")
+);
+
+const Components = lazy(
+  () => import("../../components/common/Components")
+);
+
+const Feedback = lazy(
+  () => import("../feedback/Feedback")
+);
+
+const Revisions = lazy(
+  () => import("../revisions/Revisions")
+);
+
+const Files = lazy(
+  () => import("../submissions/Files")
+);
+
+const History = lazy(
+  () => import("../revisions/History")
+);
+
+const Team = lazy(
+  () => import("../team/Team")
+);
+
+const Account = lazy(
+  () => import("../account/Account")
+);
+
+const Notifications = lazy(
+  () => import("../dashboard/Notifications")
+);
+
+const Settings = lazy(
+  () => import("../account/Settings")
+);
+
+const Help = lazy(
+  () => import("../help/Help")
+);
+
+const ProjectSettings = lazy(
+  () => import("./ProjectSettings")
+);
+
+/* ==========================================
+   WORKSPACE PAGE REGISTRY
+========================================== */
+
+const PAGES = {
+  overview: Overview,
+  components: Components,
+  feedback: Feedback,
+  revisions: Revisions,
+  files: Files,
+  history: History,
+  team: Team,
+  account: Account,
+  notifications: Notifications,
+  settings: Settings,
+  help: Help,
+  "project-settings": ProjectSettings,
+};
+
+/* ==========================================
+   PAGE LOADING STATE
+========================================== */
+
+function PageLoading() {
+  return (
+    <Card>
+      <div
+        className="empty"
+        role="status"
+        aria-live="polite"
+        aria-busy="true"
+      >
+        Loading workspace...
+      </div>
+    </Card>
+  );
 }
+
+/* ==========================================
+   DASHBOARD ENTRY POINT
+========================================== */
 
 export function DashboardHome() {
   const { settings } = useProject();
-  return <Navigate to={settings?.landing || "/dashboard/overview"} replace />;
+
+  return (
+    <Navigate
+      to={
+        settings?.landing ||
+        "/dashboard/overview"
+      }
+      replace
+    />
+  );
 }
 
+/* ==========================================
+   WORKSPACE ROUTE
+========================================== */
+
 export default function SectionPage() {
-  const { section: sid, view: vid } = useParams();
+  const {
+    section: sid,
+    view: vid,
+  } = useParams();
+
   const { pathname } = useLocation();
-  const { selectedProject } = useProject();
+
+  const {
+    selectedProject,
+  } = useProject();
 
   const section = findSection(sid);
-  if (!section) return <Navigate to="/dashboard/overview" replace />;
 
-  // Project pages need a selected project, otherwise they would be empty.
-  if (section.scope === "project" && !selectedProject) {
+  const Page = PAGES[sid];
+
+  /* Invalid route */
+
+  if (!section || !Page) {
+    return (
+      <Navigate
+        to="/dashboard/overview"
+        replace
+      />
+    );
+  }
+
+  /* Project access requirement */
+
+  if (
+    section.scope === "project" &&
+    !selectedProject
+  ) {
     return (
       <Card title="Open a project first">
-        <Empty text="This page belongs to a project. Open one from My Projects to see its sections, feedback, revisions, files, history and team." />
-        <div className="btn-row" style={{ justifyContent: "center" }}>
-          <Link className="btn" to="/dashboard/overview" style={{ color: "#fff" }}>
+        <Empty
+          text={
+            "This page belongs to a project. " +
+            "Open one from My Projects to see " +
+            "its sections, feedback, revisions, " +
+            "files, history and team."
+          }
+        />
+
+        <div
+          className="btn-row"
+          style={{
+            justifyContent: "center",
+          }}
+        >
+          <Link
+            className="btn"
+            to="/dashboard/overview"
+            style={{ color: "#fff" }}
+          >
             Go to My Projects
           </Link>
         </div>
@@ -61,12 +185,42 @@ export default function SectionPage() {
     );
   }
 
-  const hasViews = section.views && section.views.length > 0;
+  /* Validate the selected view */
 
-  // The title + tabs are drawn once by the dashboard shell, so pages only render their content.
-  if (hasViews && !section.views.some((v) => v.id === vid)) {
-    return <Navigate to={`/dashboard/${sid}/${section.views[0].id}`} replace />;
+  const hasViews =
+    Array.isArray(section.views) &&
+    section.views.length > 0;
+
+  if (
+    hasViews &&
+    !section.views.some(
+      (view) => view.id === vid
+    )
+  ) {
+    return (
+      <Navigate
+        to={
+          `/dashboard/${sid}/` +
+          section.views[0].id
+        }
+        replace
+      />
+    );
   }
 
-  return <div key={pathname}>{renderPage(sid, hasViews ? vid : undefined)}</div>;
+  /* Render the selected workspace module */
+
+  return (
+    <Suspense fallback={<PageLoading />}>
+      <div key={pathname}>
+        <Page
+          view={
+            hasViews
+              ? vid
+              : undefined
+          }
+        />
+      </div>
+    </Suspense>
+  );
 }

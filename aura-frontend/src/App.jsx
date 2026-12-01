@@ -1,23 +1,181 @@
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { lazy, Suspense } from "react";
 
-import Login from "./pages/auth/Login";
-import Register from "./pages/auth/Register";
-import Dashboard from "./pages/dashboard/Dashboard";
-import SectionPage, { DashboardHome } from "./pages/projects/SectionPage";
-import { getCurrentUser } from "./services/authService";
+import {
+  BrowserRouter,
+  Routes,
+  Route,
+  Navigate,
+} from "react-router-dom";
 
-function ProtectedRoute({ children }) {
-  return getCurrentUser() ? children : <Navigate to="/login" replace />;
+import SectionPage, {
+  DashboardHome,
+} from "./pages/projects/SectionPage";
+
+import {
+  AuthProvider,
+  useAuth,
+} from "./context/AuthContext";
+
+/* ==========================================
+   ROUTE-LEVEL CODE SPLITTING
+========================================== */
+
+const Login = lazy(
+  () => import("./pages/auth/Login")
+);
+
+const Register = lazy(
+  () => import("./pages/auth/Register")
+);
+
+const Dashboard = lazy(
+  () => import("./pages/dashboard/Dashboard")
+);
+
+/* ==========================================
+   SHARED APPLICATION LOADING STATE
+========================================== */
+
+function AppLoading({
+  message = "Loading AURA...",
+}) {
+  return (
+    <main
+      className="app-state"
+      role="status"
+      aria-live="polite"
+      aria-busy="true"
+    >
+      <div
+        className="app-spinner"
+        aria-hidden="true"
+      />
+
+      <strong>{message}</strong>
+
+      <small>
+        Academic Updates, Revisions & Actions
+      </small>
+    </main>
+  );
 }
 
-export default function App() {
-  return (
-    <BrowserRouter>
-      <Routes>
-        <Route path="/" element={<Navigate to="/login" replace />} />
+/* ==========================================
+   SESSION ERROR STATE
+========================================== */
 
-        <Route path="/login" element={<Login />} />
-        <Route path="/register" element={<Register />} />
+function SessionError({
+  error,
+  retry,
+}) {
+  return (
+    <main className="app-state">
+      <h2>Unable to connect to AURA</h2>
+
+      <p role="alert">
+        {error}
+      </p>
+
+      <button
+        type="button"
+        className="app-retry"
+        onClick={retry}
+      >
+        Retry
+      </button>
+    </main>
+  );
+}
+
+/* ==========================================
+   AUTHENTICATED ROUTES
+========================================== */
+
+function ProtectedRoute({ children }) {
+  const {
+    isAuthenticated,
+    loading,
+    error,
+    retry,
+  } = useAuth();
+
+  if (loading) {
+    return (
+      <AppLoading
+        message="Verifying your session..."
+      />
+    );
+  }
+
+  if (error) {
+    return (
+      <SessionError
+        error={error}
+        retry={retry}
+      />
+    );
+  }
+
+  return isAuthenticated
+    ? children
+    : <Navigate to="/login" replace />;
+}
+
+/* ==========================================
+   PUBLIC ROUTES
+========================================== */
+
+function PublicRoute({ children }) {
+  const {
+    isAuthenticated,
+    loading,
+  } = useAuth();
+
+  if (loading) {
+    return (
+      <AppLoading
+        message="Verifying your session..."
+      />
+    );
+  }
+
+  return isAuthenticated
+    ? <Navigate to="/dashboard" replace />
+    : children;
+}
+
+/* ==========================================
+   APPLICATION ROUTES
+========================================== */
+
+function AppRoutes() {
+  return (
+    <Suspense fallback={<AppLoading />}>
+      <Routes>
+        <Route
+          path="/"
+          element={
+            <Navigate to="/login" replace />
+          }
+        />
+
+        <Route
+          path="/login"
+          element={
+            <PublicRoute>
+              <Login />
+            </PublicRoute>
+          }
+        />
+
+        <Route
+          path="/register"
+          element={
+            <PublicRoute>
+              <Register />
+            </PublicRoute>
+          }
+        />
 
         <Route
           path="/dashboard"
@@ -27,18 +185,43 @@ export default function App() {
             </ProtectedRoute>
           }
         >
-          {/* /dashboard goes to the landing page chosen in Settings (default: overview) */}
-          <Route index element={<DashboardHome />} />
+          <Route
+            index
+            element={<DashboardHome />}
+          />
 
-          {/* Handles single-tab sections like /dashboard/overview */}
-          <Route path=":section" element={<SectionPage />} />
+          <Route
+            path=":section"
+            element={<SectionPage />}
+          />
 
-          {/* Handles sections with sub-tabs like /dashboard/components/list */}
-          <Route path=":section/:view" element={<SectionPage />} />
+          <Route
+            path=":section/:view"
+            element={<SectionPage />}
+          />
         </Route>
 
-        <Route path="*" element={<Navigate to="/login" replace />} />
+        <Route
+          path="*"
+          element={
+            <Navigate to="/login" replace />
+          }
+        />
       </Routes>
+    </Suspense>
+  );
+}
+
+/* ==========================================
+   APPLICATION ROOT
+========================================== */
+
+export default function App() {
+  return (
+    <BrowserRouter>
+      <AuthProvider>
+        <AppRoutes />
+      </AuthProvider>
     </BrowserRouter>
   );
-}
+}

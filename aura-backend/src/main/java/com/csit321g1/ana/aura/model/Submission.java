@@ -6,7 +6,6 @@ import lombok.Setter;
 
 import java.time.Instant;
 
-/** A student's uploaded work for a specific component. */
 @Getter
 @Setter
 @Entity
@@ -23,7 +22,6 @@ public class Submission {
 
     private int version_number = 1;
 
-    /** Google Drive link, GitHub repository, or filename. */
     @Column(nullable = false)
     private String submission_reference;
 
@@ -40,8 +38,30 @@ public class Submission {
 
     private Instant submitted_at;
 
+    // ==========================================
+    // REVIEW INFORMATION
+    // ==========================================
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "reviewed_by_id")
+    private User reviewedBy;
+
+    @Column(length = 150)
+    private String reviewerName;
+
+    @Column(length = 30)
+    private String reviewSource;
+
+    @Column(columnDefinition = "TEXT")
+    private String reviewNotes;
+
+    private Instant reviewedAt;
+
     @PrePersist
     void onCreate() {
-        submitted_at = Instant.now();
+
+        if (submitted_at == null) {
+            submitted_at = Instant.now();
+        }
     }
 }

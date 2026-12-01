@@ -1,5 +1,7 @@
 package com.csit321g1.ana.aura.controller;
 
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+
 import com.csit321g1.ana.aura.dto.FeedbackDtos.FeedbackDetailResponse;
 import com.csit321g1.ana.aura.dto.FeedbackDtos.FeedbackRequest;
 import com.csit321g1.ana.aura.dto.FeedbackDtos.FeedbackResponse;
@@ -20,7 +22,6 @@ import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -46,7 +47,7 @@ public class FeedbackController {
 
     @PostMapping
     public ResponseEntity<FeedbackResponse> create(
-            @RequestHeader(value = ApiHeaders.USER_ID, required = false) Long userId,
+            @AuthenticationPrincipal(expression = "T(java.lang.Long).valueOf(#this)") Long userId,
             @PathVariable("projectId") Long projectId,
             @Valid @RequestBody FeedbackRequest body) {
         return ResponseEntity.status(HttpStatus.CREATED).body(feedbackService.create(userId, projectId, body));
@@ -55,7 +56,7 @@ public class FeedbackController {
     // GET /api/projects/{id}/feedback?componentId=&status=Open&type=Clarification&from=&to=&q=&includeSuperseded=false
     @GetMapping
     public ResponseEntity<List<FeedbackResponse>> list(
-            @RequestHeader(value = ApiHeaders.USER_ID, required = false) Long userId,
+            @AuthenticationPrincipal(expression = "T(java.lang.Long).valueOf(#this)") Long userId,
             @PathVariable("projectId") Long projectId,
             @RequestParam(name = "componentId", required = false) Long componentId,
             @RequestParam(name = "status", required = false) String status,
@@ -70,7 +71,7 @@ public class FeedbackController {
 
     @GetMapping("/{feedbackId}")
     public ResponseEntity<FeedbackDetailResponse> get(
-            @RequestHeader(value = ApiHeaders.USER_ID, required = false) Long userId,
+            @AuthenticationPrincipal(expression = "T(java.lang.Long).valueOf(#this)") Long userId,
             @PathVariable("projectId") Long projectId,
             @PathVariable("feedbackId") Long feedbackId) {
         return ResponseEntity.ok(feedbackService.get(userId, projectId, feedbackId));
@@ -79,7 +80,7 @@ public class FeedbackController {
     // POST /api/projects/{id}/feedback/{fid}/revise - the instructor changed their instructions
     @PostMapping("/{feedbackId}/revise")
     public ResponseEntity<FeedbackDetailResponse> revise(
-            @RequestHeader(value = ApiHeaders.USER_ID, required = false) Long userId,
+            @AuthenticationPrincipal(expression = "T(java.lang.Long).valueOf(#this)") Long userId,
             @PathVariable("projectId") Long projectId,
             @PathVariable("feedbackId") Long feedbackId,
             @Valid @RequestBody ReviseRequest body) {
@@ -89,7 +90,7 @@ public class FeedbackController {
     // PATCH /api/projects/{id}/feedback/{fid}/status - Open or Resolved
     @PatchMapping("/{feedbackId}/status")
     public ResponseEntity<FeedbackResponse> setStatus(
-            @RequestHeader(value = ApiHeaders.USER_ID, required = false) Long userId,
+            @AuthenticationPrincipal(expression = "T(java.lang.Long).valueOf(#this)") Long userId,
             @PathVariable("projectId") Long projectId,
             @PathVariable("feedbackId") Long feedbackId,
             @Valid @RequestBody FeedbackStatusRequest body) {
@@ -98,7 +99,7 @@ public class FeedbackController {
 
     @PostMapping("/{feedbackId}/replies")
     public ResponseEntity<ReplyResponse> addReply(
-            @RequestHeader(value = ApiHeaders.USER_ID, required = false) Long userId,
+            @AuthenticationPrincipal(expression = "T(java.lang.Long).valueOf(#this)") Long userId,
             @PathVariable("projectId") Long projectId,
             @PathVariable("feedbackId") Long feedbackId,
             @Valid @RequestBody ReplyRequest body) {
@@ -109,7 +110,7 @@ public class FeedbackController {
 
     @GetMapping("/{feedbackId}/tasks")
     public ResponseEntity<List<TaskResponse>> tasks(
-            @RequestHeader(value = ApiHeaders.USER_ID, required = false) Long userId,
+            @AuthenticationPrincipal(expression = "T(java.lang.Long).valueOf(#this)") Long userId,
             @PathVariable("projectId") Long projectId,
             @PathVariable("feedbackId") Long feedbackId) {
         return ResponseEntity.ok(taskService.listForFeedback(userId, projectId, feedbackId));
@@ -118,7 +119,7 @@ public class FeedbackController {
     // POST /api/projects/{id}/feedback/{fid}/tasks - turn this feedback into a linked revision task
     @PostMapping("/{feedbackId}/tasks")
     public ResponseEntity<TaskResponse> createTask(
-            @RequestHeader(value = ApiHeaders.USER_ID, required = false) Long userId,
+            @AuthenticationPrincipal(expression = "T(java.lang.Long).valueOf(#this)") Long userId,
             @PathVariable("projectId") Long projectId,
             @PathVariable("feedbackId") Long feedbackId,
             @Valid @RequestBody TaskRequest body) {

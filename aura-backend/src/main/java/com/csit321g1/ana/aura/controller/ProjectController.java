@@ -1,5 +1,7 @@
 package com.csit321g1.ana.aura.controller;
 
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+
 import com.csit321g1.ana.aura.dto.OverviewDtos.OverviewResponse;
 import com.csit321g1.ana.aura.dto.ProjectDtos.MemberRequest;
 import com.csit321g1.ana.aura.dto.ProjectDtos.MemberResponse;
@@ -17,7 +19,6 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -42,7 +43,7 @@ public class ProjectController {
     // POST /api/projects - Create a new project (the caller becomes owner and first member)
     @PostMapping
     public ResponseEntity<ProjectResponse> create(
-            @RequestHeader(value = ApiHeaders.USER_ID, required = false) Long userId,
+            @AuthenticationPrincipal(expression = "T(java.lang.Long).valueOf(#this)") Long userId,
             @Valid @RequestBody ProjectRequest body) {
         return ResponseEntity.status(HttpStatus.CREATED).body(projectService.create(userId, body));
     }
@@ -50,14 +51,14 @@ public class ProjectController {
     // GET /api/projects - Projects the caller belongs to
     @GetMapping
     public ResponseEntity<List<ProjectResponse>> list(
-            @RequestHeader(value = ApiHeaders.USER_ID, required = false) Long userId) {
+            @AuthenticationPrincipal(expression = "T(java.lang.Long).valueOf(#this)") Long userId) {
         return ResponseEntity.ok(projectService.list(userId));
     }
 
     // GET /api/projects/{id}
     @GetMapping("/{projectId}")
     public ResponseEntity<ProjectResponse> get(
-            @RequestHeader(value = ApiHeaders.USER_ID, required = false) Long userId,
+            @AuthenticationPrincipal(expression = "T(java.lang.Long).valueOf(#this)") Long userId,
             @PathVariable("projectId") Long projectId) {
         return ResponseEntity.ok(projectService.get(userId, projectId));
     }
@@ -65,7 +66,7 @@ public class ProjectController {
     // PUT /api/projects/{id}
     @PutMapping("/{projectId}")
     public ResponseEntity<ProjectResponse> update(
-            @RequestHeader(value = ApiHeaders.USER_ID, required = false) Long userId,
+            @AuthenticationPrincipal(expression = "T(java.lang.Long).valueOf(#this)") Long userId,
             @PathVariable("projectId") Long projectId,
             @Valid @RequestBody ProjectRequest body) {
         return ResponseEntity.ok(projectService.update(userId, projectId, body));
@@ -74,7 +75,7 @@ public class ProjectController {
     // DELETE /api/projects/{id} - archives the project (owner only); nothing is physically deleted
     @DeleteMapping("/{projectId}")
     public ResponseEntity<Map<String, String>> delete(
-            @RequestHeader(value = ApiHeaders.USER_ID, required = false) Long userId,
+            @AuthenticationPrincipal(expression = "T(java.lang.Long).valueOf(#this)") Long userId,
             @PathVariable("projectId") Long projectId) {
         projectService.delete(userId, projectId);
         return ResponseEntity.ok(Map.of("message", "Project deleted successfully"));
@@ -83,7 +84,7 @@ public class ProjectController {
     // GET /api/projects/{id}/overview?days=14
     @GetMapping("/{projectId}/overview")
     public ResponseEntity<OverviewResponse> overview(
-            @RequestHeader(value = ApiHeaders.USER_ID, required = false) Long userId,
+            @AuthenticationPrincipal(expression = "T(java.lang.Long).valueOf(#this)") Long userId,
             @PathVariable("projectId") Long projectId,
             @RequestParam(name = "days", required = false) Integer days) {
         return ResponseEntity.ok(overviewService.get(userId, projectId, days));
@@ -93,14 +94,14 @@ public class ProjectController {
 
     @GetMapping("/{projectId}/members")
     public ResponseEntity<List<MemberResponse>> members(
-            @RequestHeader(value = ApiHeaders.USER_ID, required = false) Long userId,
+            @AuthenticationPrincipal(expression = "T(java.lang.Long).valueOf(#this)") Long userId,
             @PathVariable("projectId") Long projectId) {
         return ResponseEntity.ok(memberService.list(userId, projectId));
     }
 
     @PostMapping("/{projectId}/members")
     public ResponseEntity<MemberResponse> addMember(
-            @RequestHeader(value = ApiHeaders.USER_ID, required = false) Long userId,
+            @AuthenticationPrincipal(expression = "T(java.lang.Long).valueOf(#this)") Long userId,
             @PathVariable("projectId") Long projectId,
             @Valid @RequestBody MemberRequest body) {
         return ResponseEntity.status(HttpStatus.CREATED).body(memberService.add(userId, projectId, body));
@@ -108,7 +109,7 @@ public class ProjectController {
 
     @PutMapping("/{projectId}/members/{memberId}")
     public ResponseEntity<MemberResponse> updateMember(
-            @RequestHeader(value = ApiHeaders.USER_ID, required = false) Long userId,
+            @AuthenticationPrincipal(expression = "T(java.lang.Long).valueOf(#this)") Long userId,
             @PathVariable("projectId") Long projectId,
             @PathVariable("memberId") Long memberId,
             @Valid @RequestBody MemberRequest body) {
@@ -117,7 +118,7 @@ public class ProjectController {
 
     @DeleteMapping("/{projectId}/members/{memberId}")
     public ResponseEntity<Map<String, String>> removeMember(
-            @RequestHeader(value = ApiHeaders.USER_ID, required = false) Long userId,
+            @AuthenticationPrincipal(expression = "T(java.lang.Long).valueOf(#this)") Long userId,
             @PathVariable("projectId") Long projectId,
             @PathVariable("memberId") Long memberId) {
         memberService.remove(userId, projectId, memberId);
