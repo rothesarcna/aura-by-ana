@@ -1,0 +1,23 @@
+
+# Temporary refactoring backups and audit files
+*.bak
+*.backup
+*.backup.*
+*-FIX[0-9]*
+AURA-FIX*
+FIX[0-9][0-9][0-9]-*
+fix[0-9][0-9][0-9]-results*
+AURA-*-audit.txt
+AURA-final-test-corrections.txt
+
+# Dependencies and generated files
+node_modules/
+.vite/
+.vitest-cache/
+dist/
+target/
+
+# Local environment credentials
+.env
+.env.*
+!.env.example
