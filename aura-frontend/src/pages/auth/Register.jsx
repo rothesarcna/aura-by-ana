@@ -23,6 +23,7 @@ export default function Register() {
   const [form, setForm] = useState(initialForm);
   const [errors, setErrors] = useState({});
   const [serverError, setServerError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -44,19 +45,35 @@ export default function Register() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+
+    if (submitting) return;
+
     setServerError("");
 
     const found = validate();
+
     if (Object.keys(found).length) {
-      return setErrors(found);
+      setErrors(found);
+      return;
     }
+
+    setSubmitting(true);
 
     try {
       const { confirmPassword, ...data } = form;
+
       await registerStudent(data);
-      navigate("/login", { state: { registered: true } });
+
+      navigate("/login", {
+        replace: true,
+        state: { registered: true },
+      });
     } catch (err) {
-      setServerError(err.message || "Registration failed. Please try again.");
+      setServerError(
+        err.message || "Registration failed. Please try again."
+      );
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -186,7 +203,15 @@ export default function Register() {
             {renderField("password", "Password", "password")}
             {renderField("confirmPassword", "Confirm Password", "password")}
 
-            <button type="submit" className="auth-btn">Create Account</button>
+            <button
+              type="submit"
+              className="auth-btn"
+              disabled={submitting}
+            >
+              {submitting
+                ? "Creating account..."
+                : "Create Account"}
+            </button>
 
             <p className="auth-switch">
               Already have an account? <Link to="/login">Log in</Link>
@@ -196,4 +221,4 @@ export default function Register() {
       </main>
     </div>
   );
-}
+}

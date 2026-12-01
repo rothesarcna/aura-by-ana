@@ -10,7 +10,7 @@ const USER = { id: "7", fullName: "Ana Reyes", studentId: "2023-0001", email: "a
 let server;
 beforeEach(() => {
   server = installFakeServer();
-  localStorage.setItem("aura_session", JSON.stringify(USER));
+
 });
 
 const open = (path) => {
@@ -33,11 +33,12 @@ async function createProjectAndSelect(ui, title = "Shuttle Tracker") {
 }
 
 describe("server-backed dashboard", () => {
-  it("sends the signed-in user's id with every request", async () => {
+  it("restores a session without sending a spoofable user ID", async () => {
     open("/dashboard/overview");
     await screen.findByText("My Projects");
     expect(server.requests.length).toBeGreaterThan(0);
-    expect(server.requests.every((r) => r.headers["X-User-Id"] === "7")).toBe(true);
+    expect(server.requests.some((r) => r.url === "/auth/me")).toBe(true);
+    expect(server.requests.every((r) => !Object.keys(r.headers).some((k) => k.toLowerCase() === "x-user-id"))).toBe(true);
   });
 
   it("creates a project on the server and lists it", async () => {

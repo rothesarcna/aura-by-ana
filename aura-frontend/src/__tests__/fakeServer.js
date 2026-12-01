@@ -1,144 +1,1760 @@
-import { api } from "../services/apiClient";
+import {
+  api,
+  csrfClient,
+  clearCsrfToken,
+} from "../services/apiClient";
+
+import {
+  TEST_USER,
+  TEST_PASSWORD,
+  createTestFixtures,
+} from "./testFixtures";
 
 /*
- * A tiny in-memory stand-in for the Spring Boot API. Its responses have the same field names and rules as the
- * Java DTOs (see aura-backend/docs/API.md), so the frontend's server-backed provider can be tested end to end
- * without running Java.
+ * In-memory simulation of the Spring Boot API.
+ * Used exclusively by frontend integration tests.
  */
-export function installFakeServer() {
+
+export function installFakeServer({
+  authenticated = true,
+  seeded = false,
+} = {}) {
   const s = {
     seq: 100,
-    projects: [], members: [], components: [], feedback: [], replies: [], tasks: [], history: [],
+    projects: [],
+    members: [],
+    components: [],
+    feedback: [],
+    replies: [],
+    tasks: [],
+    history: [],
+    notifications: [],
+    submissions: [],
+    accounts: [],
     requests: [],
-    failNext: null, // { status, error } makes the next request fail
+    failNext: null,
+    authenticated,
   };
-  const id = () => ++s.seq;
-  const now = () => new Date().toISOString();
-  const today = () => new Date().toISOString().slice(0, 10);
 
-  const log = (projectId, type, message, extra = {}) =>
-    s.history.unshift({ id: id(), type, message, projectId, componentId: null, feedbackId: null, taskId: null, oldValue: null, newValue: null, actorId: 7, actorName: "Ana Reyes", createdAt: now(), ...extra });
-
-  const memberDto = (m) => ({ id: m.id, name: m.name, email: m.email, role: m.role, userId: m.userId, registered: !!m.userId, active: m.active });
-  const projectDto = (p) => {
-    const comps = s.components.filter((c) => c.projectId === p.id && !c.archived);
-    return {
-      ...p, professor: p.adviser,
-      progress: comps.length ? Math.round(comps.reduce((a, c) => a + c.progress, 0) / comps.length) : 0,
-      componentCount: comps.length, openTaskCount: 0, unresolvedFeedbackCount: 0,
-      members: s.members.filter((m) => m.projectId === p.id && m.active).map(memberDto),
-    };
-  };
-  const componentDto = (c) => ({ ...c, ownerName: null, overdue: false, openFeedbackCount: 0, openTaskCount: 0 });
-  const feedbackDto = (f) => ({
-    ...f, componentName: s.components.find((c) => c.id === f.componentId)?.name,
-    supersededById: s.feedback.find((x) => x.previousFeedbackId === f.id)?.id ?? null,
-    replies: s.replies.filter((r) => r.feedbackId === f.id).map((r) => ({ id: r.id, author: r.author, text: r.text, createdAt: r.createdAt })),
-  });
-  const taskDto = (t) => ({ ...t, assigneeName: null, overdue: false });
-
-  const fail = (status, error) => { const e = new Error(error); e.response = { status, data: { error } }; throw e; };
-  const ok = (data, status = 200) => ({ data, status });
-
-  function route(method, url, body, params) {
-    let m;
-    if (method === "get" && url === "/projects") return ok(s.projects.filter((p) => !p.archived).map(projectDto));
-    if (method === "post" && url === "/projects") {
-      if (!body.title) fail(400, "title must not be blank");
-      const p = { id: id(), title: body.title, type: null, adviser: body.adviser || null, startDate: null, description: body.description || null, semester: body.semester || null, subjectSection: body.subjectSection || null, deadline: body.deadline || null, status: body.status || "Pending", ownerId: 7, archived: false };
-      s.projects.push(p);
-      s.members.push({ id: id(), projectId: p.id, userId: 7, name: "Ana Reyes", email: "ana@x.ph", role: "Team Leader", active: true });
-      (body.members || []).forEach((name) => s.members.push({ id: id(), projectId: p.id, userId: null, name, email: null, role: "Member", active: true }));
-      log(p.id, "Project", `Created project "${p.title}"`);
-      return ok(projectDto(p), 201);
-    }
-    if ((m = url.match(/^\/projects\/(\d+)(\/.*)?$/))) {
-      const pid = Number(m[1]); const rest = m[2] || "";
-      const p = s.projects.find((x) => x.id === pid && !x.archived);
-      if (!p) fail(404, "Project not found.");
-      if (rest === "") {
-        if (method === "get") return ok(projectDto(p));
-        if (method === "put") { Object.assign(p, { title: body.title, adviser: body.adviser, description: body.description, semester: body.semester, subjectSection: body.subjectSection, deadline: body.deadline, status: body.status }); return ok(projectDto(p)); }
-        if (method === "delete") { p.archived = true; return ok({ message: "Project deleted successfully" }); }
-      }
-      if (rest === "/members") {
-        if (method === "get") return ok(s.members.filter((x) => x.projectId === pid && x.active).map(memberDto));
-        if (method === "post") { const mem = { id: id(), projectId: pid, userId: null, name: body.name, email: body.email, role: body.role || "Member", active: true }; s.members.push(mem); return ok(memberDto(mem), 201); }
-      }
-      if (rest === "/components") {
-        if (method === "get") return ok(s.components.filter((x) => x.projectId === pid && !x.archived).map(componentDto));
-        if (method === "post") {
-          if (!body.dueDate) fail(400, "dueDate must not be null");
-          const c = { id: id(), projectId: pid, name: body.name, description: body.description || null, type: "Other", status: body.status || "Pending", dueDate: body.dueDate, progress: body.progress || 0, ownerId: body.ownerId ?? null, archived: false };
-          s.components.push(c); log(pid, "Component", `Added component "${c.name}"`, { componentId: c.id });
-          return ok(componentDto(c), 201);
-        }
-      }
-      if ((m = rest.match(/^\/components\/(\d+)(\/status)?$/))) {
-        const c = s.components.find((x) => x.id === Number(m[1]) && x.projectId === pid && !x.archived);
-        if (!c) fail(404, "Component not found in this project.");
-        if (m[2] && method === "patch") {
-          const before = c.status; c.status = body.status; if (c.status === "Approved") c.progress = 100;
-          log(pid, "Status Change", `"${c.name}" changed from ${before} to ${c.status}`, { componentId: c.id, oldValue: before, newValue: c.status });
-          return ok(componentDto(c));
-        }
-        if (method === "put") { Object.assign(c, { name: body.name, description: body.description, dueDate: body.dueDate, progress: body.progress, ownerId: body.ownerId }); return ok(componentDto(c)); }
-        if (method === "delete") { c.archived = true; return ok({ message: "Component deleted successfully" }); }
-      }
-      if (rest === "/feedback") {
-        if (method === "get") return ok(s.feedback.filter((f) => f.projectId === pid && (params?.includeSuperseded || f.status !== "Superseded")).map(feedbackDto));
-        if (method === "post") {
-          if (!s.components.find((c) => c.id === body.componentId && !c.archived)) fail(404, "Component not found in this project.");
-          const f = { id: id(), projectId: pid, componentId: body.componentId, type: /clar/i.test(body.type || "") ? "Clarification" : "Feedback", text: body.text, givenBy: body.givenBy || p.adviser, receivedOn: today(), status: "Open", version: 1, previousFeedbackId: null, recordedBy: "Ana Reyes", createdAt: now(), resolvedAt: null };
-          s.feedback.push(f); log(pid, "Feedback", `Feedback recorded: ${f.text}`, { componentId: f.componentId, feedbackId: f.id });
-          return ok(feedbackDto(f), 201);
-        }
-      }
-      if ((m = rest.match(/^\/feedback\/(\d+)\/(revise|status|replies|tasks)$/))) {
-        const f = s.feedback.find((x) => x.id === Number(m[1]) && x.projectId === pid);
-        if (!f) fail(404, "Feedback not found in this project.");
-        if (m[2] === "revise") {
-          if (f.status === "Superseded") fail(400, "This feedback was already replaced by a newer version. Revise the latest version.");
-          const next = { ...f, id: id(), text: body.text, status: "Open", version: f.version + 1, previousFeedbackId: f.id, receivedOn: today(), createdAt: now() };
-          f.status = "Superseded"; s.feedback.push(next);
-          log(pid, "Feedback", `Instructions changed (version ${f.version} → ${next.version})`, { componentId: f.componentId, feedbackId: next.id });
-          return ok({ feedback: feedbackDto(next), tasks: [], replies: [], versions: [] }, 201);
-        }
-        if (m[2] === "status") { f.status = body.status; return ok(feedbackDto(f)); }
-        if (m[2] === "replies") { const r = { id: id(), feedbackId: f.id, author: "Ana Reyes", text: body.text, createdAt: now() }; s.replies.push(r); return ok(r, 201); }
-        if (m[2] === "tasks" && method === "post") {
-          if (f.status === "Superseded") fail(400, "That feedback was replaced by a newer version. Link the task to the latest version.");
-          const t = { id: id(), projectId: pid, componentId: f.componentId, feedbackId: f.id, title: body.title, description: null, status: body.status || "To Do", assigneeId: body.assigneeId ?? null, dueDate: body.dueDate ?? null, archived: false };
-          s.tasks.push(t); log(pid, "Task", `Created task "${t.title}"`, { componentId: t.componentId, feedbackId: f.id, taskId: t.id });
-          return ok(taskDto(t), 201);
-        }
-      }
-      if (rest === "/tasks") {
-        if (method === "get") return ok(s.tasks.filter((t) => t.projectId === pid && !t.archived).map(taskDto));
-        if (method === "post") {
-          const t = { id: id(), projectId: pid, componentId: body.componentId, feedbackId: null, title: body.title, description: null, status: body.status || "To Do", assigneeId: body.assigneeId ?? null, dueDate: body.dueDate ?? null, archived: false };
-          s.tasks.push(t); return ok(taskDto(t), 201);
-        }
-      }
-      if ((m = rest.match(/^\/tasks\/(\d+)\/status$/)) && method === "patch") {
-        const t = s.tasks.find((x) => x.id === Number(m[1])); t.status = body.status; return ok(taskDto(t));
-      }
-      if (rest === "/history" && method === "get") return ok(s.history.filter((h) => h.projectId === pid));
-      if (rest === "/revisions" && method === "post") {
-        const h = log(pid, "Revision", `Revision: ${body.summary}`, { feedbackId: body.feedbackId, componentId: s.feedback.find((f) => f.id === body.feedbackId)?.componentId ?? body.componentId });
-        return ok(s.history[0], 201);
-      }
-    }
-    fail(404, `fake server has no route for ${method.toUpperCase()} ${url}`);
+  if (seeded) {
+    Object.assign(s, createTestFixtures());
+    s.seq = 10000;
   }
 
-  api.defaults.adapter = async (config) => {
-    s.requests.push({ method: config.method, url: config.url, headers: { ...config.headers } });
-    if (s.failNext) { const f = s.failNext; s.failNext = null; fail(f.status, f.error); }
-    const body = config.data ? JSON.parse(config.data) : undefined;
-    const res = route(config.method, config.url, body, config.params);
-    return { ...res, statusText: "OK", headers: {}, config };
+  s.accounts.push({
+    ...TEST_USER,
+    password: TEST_PASSWORD,
+    passwordChangedAt: null,
+  });
+
+  let currentUserId = authenticated
+    ? TEST_USER.id
+    : null;
+
+  let token = "test-csrf";
+
+  clearCsrfToken();
+
+  const id = () => ++s.seq;
+
+  const now = () => new Date().toISOString();
+
+  const today = () =>
+    new Date().toISOString().slice(0, 10);
+
+  const sameId = (a, b) =>
+    String(a) === String(b);
+
+  const currentUser = () =>
+    s.accounts.find((u) =>
+      sameId(u.id, currentUserId)
+    );
+
+  const publicUser = (user) => {
+    const { password, ...safeUser } = user;
+    return { ...safeUser };
   };
+
+  const fail = (status, error) => {
+    const e = new Error(error);
+
+    e.response = {
+      status,
+      data: { error },
+    };
+
+    throw e;
+  };
+
+  const ok = (data, status = 200) => ({
+    data,
+    status,
+  });
+
+  const required = (value, field) => {
+    if (
+      typeof value !== "string" ||
+      !value.trim()
+    ) {
+      fail(400, `${field} is required.`);
+    }
+
+    return value.trim();
+  };
+
+  const validatePassword = (password) => {
+    if (
+      typeof password !== "string" ||
+      password.length < 8
+    ) {
+      fail(
+        400,
+        "Password must be at least 8 characters."
+      );
+    }
+
+    if (
+      new TextEncoder().encode(password).length > 72
+    ) {
+      fail(
+        400,
+        "Password must not exceed 72 UTF-8 bytes."
+      );
+    }
+  };
+
+  const validateEmail = (value) => {
+    const email = required(
+      value,
+      "Email"
+    ).toLowerCase();
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      fail(400, "Enter a valid email address.");
+    }
+
+    return email;
+  };
+
+  const rotateCsrf = () => {
+    token += "-new";
+  };
+
+  /* =====================================================
+     HISTORY
+     ===================================================== */
+
+  const log = (
+    projectId,
+    type,
+    message,
+    extra = {}
+  ) => {
+    const user = currentUser();
+
+    const entry = {
+      id: id(),
+      type,
+      message,
+      projectId,
+      componentId: null,
+      feedbackId: null,
+      taskId: null,
+      oldValue: null,
+      newValue: null,
+      actorId: user?.id ?? null,
+      actorName: user?.fullName || "System",
+      createdAt: now(),
+      ...extra,
+    };
+
+    s.history.unshift(entry);
+
+    return entry;
+  };
+
+  /* =====================================================
+     DTO MAPPERS
+     ===================================================== */
+
+  const memberDto = (m) => ({
+    id: m.id,
+    name: m.name,
+    email: m.email,
+    role: m.role,
+    userId: m.userId,
+    responsibilities: m.responsibilities || "",
+    registered: Boolean(m.userId),
+    active: m.active,
+  });
+
+  const projectDto = (p) => {
+    const components = s.components.filter(
+      (c) =>
+        c.projectId === p.id &&
+        !c.archived
+    );
+
+    const tasks = s.tasks.filter(
+      (t) =>
+        t.projectId === p.id &&
+        !t.archived
+    );
+
+    const feedback = s.feedback.filter(
+      (f) =>
+        f.projectId === p.id &&
+        f.status === "Open"
+    );
+
+    return {
+      ...p,
+      professor: p.adviser,
+
+      progress: components.length
+        ? Math.round(
+            components.reduce(
+              (sum, c) =>
+                sum + (Number(c.progress) || 0),
+              0
+            ) / components.length
+          )
+        : 0,
+
+      componentCount: components.length,
+
+      openTaskCount: tasks.filter(
+        (t) => t.status !== "Done"
+      ).length,
+
+      unresolvedFeedbackCount: feedback.length,
+
+      members: s.members
+        .filter(
+          (m) =>
+            m.projectId === p.id &&
+            m.active
+        )
+        .map(memberDto),
+    };
+  };
+
+  const componentDto = (c) => ({
+    ...c,
+
+    ownerName:
+      s.members.find(
+        (m) => m.id === c.ownerId
+      )?.name ?? null,
+
+    overdue: Boolean(
+      c.dueDate &&
+      c.dueDate < today() &&
+      c.status !== "Approved"
+    ),
+
+    openFeedbackCount: s.feedback.filter(
+      (f) =>
+        f.componentId === c.id &&
+        f.status === "Open"
+    ).length,
+
+    openTaskCount: s.tasks.filter(
+      (t) =>
+        t.componentId === c.id &&
+        !t.archived &&
+        t.status !== "Done"
+    ).length,
+  });
+
+  const feedbackDto = (f) => ({
+    ...f,
+
+    componentName: s.components.find(
+      (c) => c.id === f.componentId
+    )?.name,
+
+    supersededById:
+      s.feedback.find(
+        (x) => x.previousFeedbackId === f.id
+      )?.id ?? null,
+
+    replies: s.replies
+      .filter((r) => r.feedbackId === f.id)
+      .map((r) => ({
+        id: r.id,
+        author: r.author,
+        text: r.text,
+        createdAt: r.createdAt,
+      })),
+  });
+
+  const taskDto = (t) => ({
+    ...t,
+
+    assigneeName:
+      s.members.find(
+        (m) => m.id === t.assigneeId
+      )?.name ?? null,
+
+    overdue: Boolean(
+      t.dueDate &&
+      t.dueDate < today() &&
+      t.status !== "Done"
+    ),
+  });
+
+  /* =====================================================
+     ACCESS VALIDATION
+     ===================================================== */
+
+  const canAccessProject = (project) => {
+    if (
+      sameId(
+        project.ownerId,
+        currentUserId
+      )
+    ) {
+      return true;
+    }
+
+    return s.members.some(
+      (m) =>
+        m.projectId === project.id &&
+        m.active &&
+        sameId(m.userId, currentUserId)
+    );
+  };
+
+  const findComponent = (
+    projectId,
+    componentId
+  ) => {
+    const component = s.components.find(
+      (c) =>
+        sameId(c.id, componentId) &&
+        c.projectId === projectId &&
+        !c.archived
+    );
+
+    if (!component) {
+      fail(
+        404,
+        "Component not found in this project."
+      );
+    }
+
+    return component;
+  };
+
+  const validateAssignee = (
+    projectId,
+    memberId
+  ) => {
+    if (
+      memberId === null ||
+      memberId === undefined ||
+      memberId === ""
+    ) {
+      return null;
+    }
+
+    const member = s.members.find(
+      (m) =>
+        sameId(m.id, memberId) &&
+        m.projectId === projectId &&
+        m.active
+    );
+
+    if (!member) {
+      fail(
+        400,
+        "The assignee must be an active member of this project."
+      );
+    }
+
+    return member.id;
+  };
+
+  /* =====================================================
+     TASK CREATION
+     ===================================================== */
+
+  function createTask(
+    projectId,
+    body,
+    feedback = null
+  ) {
+    const componentId =
+      feedback?.componentId ??
+      body.componentId ??
+      null;
+
+    if (componentId !== null) {
+      findComponent(
+        projectId,
+        componentId
+      );
+    }
+
+    const task = {
+      id: id(),
+      projectId,
+
+      componentId:
+        componentId === null
+          ? null
+          : Number(componentId),
+
+      feedbackId: feedback?.id ?? null,
+
+      title: required(body.title, "Task title"),
+
+      description: body.description || null,
+
+      priority: body.priority || "Medium",
+
+      status: body.status || "To Do",
+
+      assigneeId: validateAssignee(
+        projectId,
+        body.assigneeId
+      ),
+
+      dueDate: body.dueDate || null,
+
+      archived: false,
+
+      createdAt: now(),
+    };
+
+    s.tasks.push(task);
+
+    log(
+      projectId,
+      "Task",
+      `Created task "${task.title}"`,
+      {
+        componentId: task.componentId,
+        feedbackId: task.feedbackId,
+        taskId: task.id,
+      }
+    );
+
+    return taskDto(task);
+  }
+
+  /* =====================================================
+     API ROUTER
+     ===================================================== */
+
+  function route(
+    method,
+    url,
+    body = {},
+    params = {}
+  ) {
+    let m;
+
+    /* ================= CSRF ================= */
+
+    if (
+      url === "/auth/csrf" &&
+      method === "get"
+    ) {
+      return ok({
+        token,
+        headerName: "X-CSRF-TOKEN",
+      });
+    }
+
+    /* ================= REGISTER ================= */
+
+    if (
+      url === "/auth/register" &&
+      method === "post"
+    ) {
+      const fullName = required(
+        body.fullName,
+        "Full name"
+      );
+
+      const studentId = required(
+        body.studentId,
+        "Student ID"
+      );
+
+      const email = validateEmail(body.email);
+
+      const course = required(
+        body.course,
+        "Course"
+      );
+
+      validatePassword(body.password);
+
+      if (
+        s.accounts.some(
+          (u) =>
+            u.email.toLowerCase() === email
+        )
+      ) {
+        fail(
+          400,
+          "An account with this email already exists."
+        );
+      }
+
+      if (
+        s.accounts.some(
+          (u) =>
+            u.studentId.toLowerCase() ===
+            studentId.toLowerCase()
+        )
+      ) {
+        fail(
+          400,
+          "This Student ID is already registered."
+        );
+      }
+
+      const account = {
+        id: id(),
+        fullName,
+        studentId,
+        email,
+        course,
+        role: "student",
+        password: body.password,
+        passwordChangedAt: null,
+      };
+
+      s.accounts.push(account);
+
+      return ok(publicUser(account));
+    }
+
+    /* ================= LOGIN ================= */
+
+    if (
+      url === "/auth/login" &&
+      method === "post"
+    ) {
+      const identifier = String(
+        body.identifier || ""
+      )
+        .trim()
+        .toLowerCase();
+
+      const user = s.accounts.find(
+        (u) =>
+          u.email.toLowerCase() === identifier ||
+          u.studentId.toLowerCase() === identifier
+      );
+
+      if (
+        !user ||
+        user.password !== body.password
+      ) {
+        fail(
+          401,
+          "Invalid email or password."
+        );
+      }
+
+      currentUserId = user.id;
+      s.authenticated = true;
+
+      rotateCsrf();
+
+      return ok(publicUser(user));
+    }
+
+    /* ================= AUTH GUARD ================= */
+
+    if (
+      !s.authenticated ||
+      !currentUser()
+    ) {
+      fail(401, "Sign in first.");
+    }
+
+    const user = currentUser();
+
+    /* ================= CURRENT USER ================= */
+
+    if (
+      url === "/auth/me" &&
+      method === "get"
+    ) {
+      return ok(publicUser(user));
+    }
+
+    /* ================= LOGOUT ================= */
+
+    if (
+      url === "/auth/logout" &&
+      method === "post"
+    ) {
+      s.authenticated = false;
+      currentUserId = null;
+
+      rotateCsrf();
+
+      return ok(null, 204);
+    }
+
+    /* ================= PROFILE ================= */
+
+    if (
+      url === "/auth/profile" &&
+      method === "put"
+    ) {
+      const fullName = required(
+        body.fullName,
+        "Full name"
+      );
+
+      const email = validateEmail(body.email);
+
+      const studentId = required(
+        body.studentId,
+        "Student ID"
+      );
+
+      if (
+        s.accounts.some(
+          (u) =>
+            u.id !== user.id &&
+            u.email.toLowerCase() === email
+        )
+      ) {
+        fail(
+          400,
+          "This email is already used by another account."
+        );
+      }
+
+      if (
+        s.accounts.some(
+          (u) =>
+            u.id !== user.id &&
+            u.studentId.toLowerCase() ===
+              studentId.toLowerCase()
+        )
+      ) {
+        fail(
+          400,
+          "This Student ID is already used by another account."
+        );
+      }
+
+      Object.assign(user, {
+        fullName,
+        email,
+        studentId,
+      });
+
+      return ok(publicUser(user));
+    }
+
+    /* ================= PASSWORD ================= */
+
+    if (
+      url === "/auth/change-password" &&
+      method === "put"
+    ) {
+      if (
+        user.password !== body.currentPassword
+      ) {
+        fail(
+          400,
+          "Current password is incorrect."
+        );
+      }
+
+      validatePassword(body.newPassword);
+
+      if (
+        body.currentPassword === body.newPassword
+      ) {
+        fail(
+          400,
+          "New password must differ from your current password."
+        );
+      }
+
+      user.password = body.newPassword;
+      user.passwordChangedAt = now();
+
+      return ok({
+        message: "Password updated successfully",
+      });
+    }
+
+    /* ================= USER PROFILE ACCESS ================= */
+
+    if (
+      (m = url.match(/^\/auth\/(\d+)$/)) &&
+      method === "get"
+    ) {
+      if (!sameId(m[1], user.id)) {
+        fail(
+          403,
+          "You cannot access another user's profile."
+        );
+      }
+
+      return ok(publicUser(user));
+    }
+
+    /* ================= NOTIFICATIONS ================= */
+
+    if (
+      url === "/notifications" &&
+      method === "get"
+    ) {
+      return ok(
+        s.notifications.filter((n) => {
+          const project = s.projects.find(
+            (p) =>
+              p.id === n.projectId &&
+              !p.archived
+          );
+
+          return project
+            ? canAccessProject(project)
+            : false;
+        })
+      );
+    }
+
+    if (
+      (m = url.match(
+        /^\/notifications\/(\d+)\/read$/
+      )) &&
+      method === "patch"
+    ) {
+      const notification = s.notifications.find(
+        (n) => sameId(n.id, m[1])
+      );
+
+      const project = s.projects.find(
+        (p) =>
+          p.id === notification?.projectId &&
+          !p.archived
+      );
+
+      if (
+        !notification ||
+        !project ||
+        !canAccessProject(project)
+      ) {
+        fail(404, "Notification not found.");
+      }
+
+      notification.read = true;
+
+      return ok(notification);
+    }
+
+    /* ================= PROJECT LIST ================= */
+
+    if (
+      method === "get" &&
+      url === "/projects"
+    ) {
+      return ok(
+        s.projects
+          .filter(
+            (p) =>
+              !p.archived &&
+              canAccessProject(p)
+          )
+          .map(projectDto)
+      );
+    }
+
+    /* ================= CREATE PROJECT ================= */
+
+    if (
+      method === "post" &&
+      url === "/projects"
+    ) {
+      const title = required(
+        body.title,
+        "Project title"
+      );
+
+      const project = {
+        id: id(),
+        title,
+        type: body.type || null,
+        adviser: body.adviser || null,
+        startDate: body.startDate || null,
+        description: body.description || null,
+        semester: body.semester || null,
+        subjectSection:
+          body.subjectSection || null,
+        deadline: body.deadline || null,
+        status: body.status || "Pending",
+        ownerId: user.id,
+        archived: false,
+        createdAt: now(),
+      };
+
+      s.projects.push(project);
+
+      s.members.push({
+        id: id(),
+        projectId: project.id,
+        userId: user.id,
+        name: user.fullName,
+        email: user.email,
+        role: "Team Leader",
+        responsibilities: "",
+        active: true,
+      });
+
+      (body.members || []).forEach((name) => {
+        s.members.push({
+          id: id(),
+          projectId: project.id,
+          userId: null,
+          name,
+          email: null,
+          role: "Member",
+          responsibilities: "",
+          active: true,
+        });
+      });
+
+      log(
+        project.id,
+        "Project",
+        `Created project "${project.title}"`
+      );
+
+      return ok(projectDto(project), 201);
+    }
+
+    /* =====================================================
+       PROJECT WORKSPACE ROUTES
+       ===================================================== */
+
+    if (
+      (m = url.match(
+        /^\/projects\/(\d+)(\/.*)?$/
+      ))
+    ) {
+      const pid = Number(m[1]);
+
+      const rest = m[2] || "";
+
+      const project = s.projects.find(
+        (p) =>
+          p.id === pid &&
+          !p.archived
+      );
+
+      if (
+        !project ||
+        !canAccessProject(project)
+      ) {
+        fail(404, "Project not found.");
+      }
+
+      /* ================= PROJECT DETAILS ================= */
+
+      if (rest === "") {
+        if (method === "get") {
+          return ok(projectDto(project));
+        }
+
+        if (method === "put") {
+          const title = required(
+            body.title,
+            "Project title"
+          );
+
+          Object.assign(project, {
+            title,
+            type: body.type ?? project.type,
+            adviser:
+              body.adviser ?? project.adviser,
+            description:
+              body.description ??
+              project.description,
+            semester:
+              body.semester ?? project.semester,
+            subjectSection:
+              body.subjectSection ??
+              project.subjectSection,
+            deadline:
+              body.deadline ?? project.deadline,
+            status:
+              body.status ?? project.status,
+            startDate:
+              body.startDate ?? project.startDate,
+          });
+
+          log(
+            pid,
+            "Project",
+            "Updated project settings"
+          );
+
+          return ok(projectDto(project));
+        }
+
+        if (method === "delete") {
+          if (
+            !sameId(project.ownerId, user.id)
+          ) {
+            fail(
+              403,
+              "Only the project owner can delete this project."
+            );
+          }
+
+          project.archived = true;
+
+          return ok({
+            message: "Project deleted successfully",
+          });
+        }
+      }
+
+      /* ================= TEAM MEMBERS ================= */
+
+      if (rest === "/members") {
+        if (method === "get") {
+          return ok(
+            s.members
+              .filter(
+                (member) =>
+                  member.projectId === pid &&
+                  member.active
+              )
+              .map(memberDto)
+          );
+        }
+
+        if (method === "post") {
+          const email = String(
+            body.email || ""
+          )
+            .trim()
+            .toLowerCase();
+
+          const account = email
+            ? s.accounts.find(
+                (u) =>
+                  u.email.toLowerCase() === email
+              )
+            : null;
+
+          const name = required(
+            account?.fullName || body.name,
+            "Name"
+          );
+
+          if (
+            account &&
+            s.members.some(
+              (member) =>
+                member.projectId === pid &&
+                member.active &&
+                member.userId === account.id
+            )
+          ) {
+            fail(
+              400,
+              "This user is already a project member."
+            );
+          }
+
+          const member = {
+            id: id(),
+            projectId: pid,
+            userId: account?.id ?? null,
+            name,
+            email: account?.email || email,
+            role: body.role || "Member",
+            responsibilities:
+              body.responsibilities || "",
+            active: true,
+          };
+
+          s.members.push(member);
+
+          log(
+            pid,
+            "Member",
+            `Added member "${member.name}"`
+          );
+
+          return ok(memberDto(member), 201);
+        }
+      }
+
+      if (
+        (m = rest.match(
+          /^\/members\/(\d+)$/
+        ))
+      ) {
+        const member = s.members.find(
+          (x) =>
+            sameId(x.id, m[1]) &&
+            x.projectId === pid &&
+            x.active
+        );
+
+        if (!member) {
+          fail(404, "Member not found.");
+        }
+
+        if (method === "put") {
+          Object.assign(member, {
+            name: body.name ?? member.name,
+            email: body.email ?? member.email,
+            role: body.role ?? member.role,
+            responsibilities:
+              body.responsibilities ??
+              member.responsibilities,
+          });
+
+          return ok(memberDto(member));
+        }
+
+        if (method === "delete") {
+          if (
+            sameId(
+              member.userId,
+              project.ownerId
+            )
+          ) {
+            fail(
+              400,
+              "The project owner cannot be removed."
+            );
+          }
+
+          member.active = false;
+
+          return ok({
+            message: "Member removed successfully",
+          });
+        }
+      }
+
+      /* ================= COMPONENTS ================= */
+
+      if (rest === "/components") {
+        if (method === "get") {
+          return ok(
+            s.components
+              .filter(
+                (c) =>
+                  c.projectId === pid &&
+                  !c.archived
+              )
+              .map(componentDto)
+          );
+        }
+
+        if (method === "post") {
+          const name = required(
+            body.name,
+            "Component name"
+          );
+
+          if (!body.dueDate) {
+            fail(
+              400,
+              "dueDate must not be null"
+            );
+          }
+
+          const component = {
+            id: id(),
+            projectId: pid,
+            name,
+            description:
+              body.description || null,
+            type: body.type || "Other",
+            status: body.status || "Pending",
+            dueDate: body.dueDate,
+            progress: body.progress || 0,
+            ownerId: validateAssignee(
+              pid,
+              body.ownerId
+            ),
+            archived: false,
+            createdAt: now(),
+          };
+
+          s.components.push(component);
+
+          log(
+            pid,
+            "Component",
+            `Added component "${component.name}"`,
+            {
+              componentId: component.id,
+            }
+          );
+
+          return ok(
+            componentDto(component),
+            201
+          );
+        }
+      }
+
+      if (
+        (m = rest.match(
+          /^\/components\/(\d+)(\/status)?$/
+        ))
+      ) {
+        const component = findComponent(
+          pid,
+          m[1]
+        );
+
+        if (
+          m[2] &&
+          method === "patch"
+        ) {
+          const before = component.status;
+
+          component.status = body.status;
+
+          if (
+            component.status === "Approved"
+          ) {
+            component.progress = 100;
+          }
+
+          log(
+            pid,
+            "Status Change",
+            `"${component.name}" changed from ${before} to ${component.status}`,
+            {
+              componentId: component.id,
+              oldValue: before,
+              newValue: component.status,
+            }
+          );
+
+          return ok(componentDto(component));
+        }
+
+        if (!m[2] && method === "get") {
+          return ok(componentDto(component));
+        }
+
+        if (!m[2] && method === "put") {
+          Object.assign(component, {
+            name: required(
+              body.name,
+              "Component name"
+            ),
+
+            description:
+              body.description ??
+              component.description,
+
+            dueDate:
+              body.dueDate ??
+              component.dueDate,
+
+            progress:
+              body.progress ??
+              component.progress,
+
+            type:
+              body.type ??
+              component.type,
+
+            ownerId:
+              body.ownerId === undefined
+                ? component.ownerId
+                : validateAssignee(
+                    pid,
+                    body.ownerId
+                  ),
+          });
+
+          return ok(componentDto(component));
+        }
+
+        if (!m[2] && method === "delete") {
+          component.archived = true;
+
+          return ok({
+            message:
+              "Component deleted successfully",
+          });
+        }
+      }
+
+      /* ================= FEEDBACK ================= */
+
+      if (rest === "/feedback") {
+        if (method === "get") {
+          return ok(
+            s.feedback
+              .filter(
+                (f) =>
+                  f.projectId === pid &&
+                  (
+                    params.includeSuperseded ||
+                    f.status !== "Superseded"
+                  )
+              )
+              .map(feedbackDto)
+          );
+        }
+
+        if (method === "post") {
+          const component = findComponent(
+            pid,
+            body.componentId
+          );
+
+          const feedback = {
+            id: id(),
+            projectId: pid,
+            componentId: component.id,
+
+            type: /clar/i.test(
+              body.type || ""
+            )
+              ? "Clarification"
+              : "Feedback",
+
+            text: required(
+              body.text,
+              "Feedback"
+            ),
+
+            givenBy:
+              body.givenBy || project.adviser,
+
+            receivedOn:
+              body.receivedOn || today(),
+
+            status: "Open",
+
+            version: 1,
+
+            previousFeedbackId: null,
+
+            clarifiesFeedbackId:
+              body.clarifiesFeedbackId ?? null,
+
+            recordedBy: user.fullName,
+
+            createdAt: now(),
+
+            resolvedAt: null,
+          };
+
+          s.feedback.push(feedback);
+
+          log(
+            pid,
+            "Feedback",
+            `Feedback recorded: ${feedback.text}`,
+            {
+              componentId: feedback.componentId,
+              feedbackId: feedback.id,
+            }
+          );
+
+          return ok(feedbackDto(feedback), 201);
+        }
+      }
+
+      if (
+        (m = rest.match(
+          /^\/feedback\/(\d+)\/(revise|status|replies|tasks)$/
+        ))
+      ) {
+        const feedback = s.feedback.find(
+          (f) =>
+            sameId(f.id, m[1]) &&
+            f.projectId === pid
+        );
+
+        if (!feedback) {
+          fail(
+            404,
+            "Feedback not found in this project."
+          );
+        }
+
+        const action = m[2];
+
+        if (
+          action === "revise" &&
+          method === "post"
+        ) {
+          if (
+            feedback.status === "Superseded"
+          ) {
+            fail(
+              400,
+              "This feedback was already replaced by a newer version. Revise the latest version."
+            );
+          }
+
+          const next = {
+            ...feedback,
+            id: id(),
+
+            text: required(
+              body.text,
+              "New instructions"
+            ),
+
+            status: "Open",
+
+            version: feedback.version + 1,
+
+            previousFeedbackId: feedback.id,
+
+            receivedOn: today(),
+
+            createdAt: now(),
+
+            resolvedAt: null,
+          };
+
+          feedback.status = "Superseded";
+
+          s.feedback.push(next);
+
+          log(
+            pid,
+            "Feedback",
+            `Instructions changed (version ${feedback.version} → ${next.version})`,
+            {
+              componentId: feedback.componentId,
+              feedbackId: next.id,
+            }
+          );
+
+          return ok(
+            {
+              feedback: feedbackDto(next),
+              tasks: [],
+              replies: [],
+              versions: [],
+            },
+            201
+          );
+        }
+
+        if (
+          action === "status" &&
+          method === "patch"
+        ) {
+          feedback.status = body.status;
+
+          feedback.resolvedAt =
+            body.status === "Resolved"
+              ? now()
+              : null;
+
+          return ok(feedbackDto(feedback));
+        }
+
+        if (
+          action === "replies" &&
+          method === "post"
+        ) {
+          const reply = {
+            id: id(),
+            feedbackId: feedback.id,
+            author: user.fullName,
+            text: required(body.text, "Reply"),
+            createdAt: now(),
+          };
+
+          s.replies.push(reply);
+
+          return ok(reply, 201);
+        }
+
+        if (
+          action === "tasks" &&
+          method === "post"
+        ) {
+          if (
+            feedback.status === "Superseded"
+          ) {
+            fail(
+              400,
+              "That feedback was replaced by a newer version. Link the task to the latest version."
+            );
+          }
+
+          return ok(
+            createTask(
+              pid,
+              body,
+              feedback
+            ),
+            201
+          );
+        }
+      }
+
+      /* ================= NEXT ACTIONS ================= */
+
+      if (rest === "/tasks") {
+        if (method === "get") {
+          let tasks = s.tasks.filter(
+            (t) =>
+              t.projectId === pid &&
+              !t.archived
+          );
+
+          if (
+            params.mine === true ||
+            params.mine === "true"
+          ) {
+            const member = s.members.find(
+              (m) =>
+                m.projectId === pid &&
+                m.active &&
+                sameId(m.userId, user.id)
+            );
+
+            tasks = tasks.filter(
+              (t) =>
+                member &&
+                t.assigneeId === member.id
+            );
+          }
+
+          return ok(tasks.map(taskDto));
+        }
+
+        if (method === "post") {
+          return ok(
+            createTask(pid, body),
+            201
+          );
+        }
+      }
+
+      if (
+        (m = rest.match(
+          /^\/tasks\/(\d+)(\/status)?$/
+        ))
+      ) {
+        const task = s.tasks.find(
+          (t) =>
+            sameId(t.id, m[1]) &&
+            t.projectId === pid &&
+            !t.archived
+        );
+
+        if (!task) {
+          fail(
+            404,
+            "Task not found in this project."
+          );
+        }
+
+        if (
+          m[2] &&
+          method === "patch"
+        ) {
+          const previousStatus = task.status;
+
+          task.status = body.status;
+
+          log(
+            pid,
+            "Task",
+            `Task "${task.title}" changed to ${task.status}`,
+            {
+              taskId: task.id,
+              componentId: task.componentId,
+              feedbackId: task.feedbackId,
+              oldValue: previousStatus,
+              newValue: task.status,
+            }
+          );
+
+          return ok(taskDto(task));
+        }
+
+        if (!m[2] && method === "put") {
+          Object.assign(task, {
+            title: body.title ?? task.title,
+
+            description:
+              body.description ??
+              task.description,
+
+            priority:
+              body.priority ?? task.priority,
+
+            status:
+              body.status ?? task.status,
+
+            dueDate:
+              body.dueDate === undefined
+                ? task.dueDate
+                : body.dueDate,
+
+            assigneeId:
+              body.assigneeId === undefined
+                ? task.assigneeId
+                : validateAssignee(
+                    pid,
+                    body.assigneeId
+                  ),
+          });
+
+          return ok(taskDto(task));
+        }
+
+        if (!m[2] && method === "delete") {
+          task.archived = true;
+
+          return ok({
+            message: "Task deleted successfully",
+          });
+        }
+      }
+
+      /* ================= REVISION HISTORY ================= */
+
+      if (
+        rest === "/history" &&
+        method === "get"
+      ) {
+        let history = s.history.filter(
+          (h) => h.projectId === pid
+        );
+
+        if (params.type) {
+          history = history.filter(
+            (h) => h.type === params.type
+          );
+        }
+
+        return ok(history);
+      }
+
+      if (
+        rest === "/revisions" &&
+        method === "post"
+      ) {
+        const feedback = s.feedback.find(
+          (f) =>
+            sameId(f.id, body.feedbackId) &&
+            f.projectId === pid
+        );
+
+        const entry = log(
+          pid,
+          "Revision",
+          `Revision: ${required(
+            body.summary,
+            "Revision summary"
+          )}`,
+          {
+            feedbackId: feedback?.id ?? null,
+
+            componentId:
+              feedback?.componentId ??
+              body.componentId ??
+              null,
+          }
+        );
+
+        return ok(entry, 201);
+      }
+
+      /* ================= SUBMISSIONS ================= */
+
+      if (
+        rest === "/submissions" &&
+        method === "get"
+      ) {
+        return ok(
+          s.submissions.filter(
+            (x) => x.projectId === pid
+          )
+        );
+      }
+
+      if (
+        (m = rest.match(
+          /^\/components\/(\d+)\/submissions$/
+        ))
+      ) {
+        const component = findComponent(
+          pid,
+          m[1]
+        );
+
+        if (method === "get") {
+          return ok(
+            s.submissions.filter(
+              (x) =>
+                x.projectId === pid &&
+                x.componentId === component.id
+            )
+          );
+        }
+
+        if (method === "post") {
+          const reference = required(
+            body.reference,
+            "Submission reference"
+          );
+
+          const previousVersions =
+            s.submissions.filter(
+              (x) =>
+                x.projectId === pid &&
+                x.componentId === component.id
+            );
+
+          const submission = {
+            id: id(),
+            projectId: pid,
+            componentId: component.id,
+            reference,
+            notes: body.notes || "",
+            version: previousVersions.length + 1,
+            submittedBy: user.fullName,
+            submittedAt: now(),
+          };
+
+          s.submissions.push(submission);
+
+          log(
+            pid,
+            "Status Change",
+            `Submitted "${component.name}"`,
+            {
+              componentId: component.id,
+              newValue: "Submitted",
+            }
+          );
+
+          return ok(submission, 201);
+        }
+      }
+    }
+
+    /* ================= UNKNOWN ROUTE ================= */
+
+    fail(
+      404,
+      `fake server has no route for ${method.toUpperCase()} ${url}`
+    );
+  }
+
+  /* =====================================================
+     AXIOS MOCK ADAPTER
+     ===================================================== */
+
+  const adapter = async (config) => {
+    try {
+      const method = String(
+        config.method || "get"
+      ).toLowerCase();
+
+      s.requests.push({
+        method,
+        url: config.url,
+        headers: {
+          ...config.headers,
+        },
+      });
+
+      const requiresCsrf = ![
+        "get",
+        "head",
+        "options",
+      ].includes(method);
+
+      if (requiresCsrf) {
+        const requestToken =
+          typeof config.headers?.get === "function"
+            ? config.headers.get("X-CSRF-TOKEN")
+            : config.headers?.["X-CSRF-TOKEN"];
+
+        if (requestToken !== token) {
+          fail(
+            403,
+            "Invalid CSRF token."
+          );
+        }
+      }
+
+      if (
+        s.failNext &&
+        config.url !== "/auth/csrf"
+      ) {
+        const failure = s.failNext;
+
+        s.failNext = null;
+
+        fail(
+          failure.status,
+          failure.error
+        );
+      }
+
+      const body =
+        typeof config.data === "string"
+          ? JSON.parse(config.data)
+          : config.data || {};
+
+      const response = route(
+        method,
+        config.url,
+        body,
+        config.params || {}
+      );
+
+      return {
+        ...response,
+
+        // Prevent components from accidentally mutating
+        // the fake server's internal records.
+        data:
+          response.data == null
+            ? response.data
+            : JSON.parse(
+                JSON.stringify(response.data)
+              ),
+
+        statusText: "OK",
+        headers: {},
+        config,
+      };
+    } catch (error) {
+      error.config = config;
+
+      throw error;
+    }
+  };
+
+  api.defaults.adapter = adapter;
+
+  csrfClient.defaults.adapter = adapter;
 
   return s;
 }

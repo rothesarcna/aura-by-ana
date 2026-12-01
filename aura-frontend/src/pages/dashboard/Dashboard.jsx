@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { GLOBAL_SIDEBAR, PROJECT_SIDEBAR, findSection } from "../../config/navigation";
 import { ProjectProvider, useProject } from "../../context/ProjectContext";
-import { logout } from "../../services/authService";
+import { useAuth } from "../../context/AuthContext";
 import { StatusBadge, formatDate } from "../../components/ui";
 import Icon from "../../components/Icons";
 import auraLogo from "../../assets/aura_v2.png";
@@ -28,6 +28,10 @@ function Shell() {
 
   const [, , sectionId, viewId] = pathname.split("/");
   const section = findSection(sectionId);
+
+  const { logout } = useAuth();
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState("");
 
   // close the mobile sidebar + user menu whenever the page changes
   useEffect(() => {
@@ -59,9 +63,22 @@ function Shell() {
   ).length;
   const badges = { unresolvedFeedback };
 
-  const handleLogout = () => {
-    logout();
-    navigate("/login");
+  const handleLogout = async () => {
+    if (loggingOut) return;
+
+    setLoggingOut(true);
+    setLogoutError("");
+
+    try {
+      await logout();
+      navigate("/login", { replace: true });
+    } catch (err) {
+      setLogoutError(
+        err.message || "Unable to sign out. Please try again."
+      );
+    } finally {
+      setLoggingOut(false);
+    }
   };
 
   const leaveProject = () => {
@@ -203,8 +220,15 @@ function Shell() {
                   <Link role="menuitem" to="/dashboard/help">
                     <Icon name="help" size={16} /> Help &amp; Guide
                   </Link>
-                  <button role="menuitem" type="button" className="danger" onClick={handleLogout}>
-                    <Icon name="logout" size={16} /> Log out
+                  <button
+                    role="menuitem"
+                    type="button"
+                    className="danger"
+                    onClick={handleLogout}
+                    disabled={loggingOut}
+                  >
+                    <Icon name="logout" size={16} />
+                    {loggingOut ? "Signing out..." : "Log out"}
                   </button>
                 </div>
               )}
@@ -213,6 +237,11 @@ function Shell() {
         </header>
 
         <main className="content">
+          {logoutError && (
+            <div className="alert error" role="alert">
+              {logoutError}
+            </div>
+          )}
           {error && (
             <div
               className="alert error"

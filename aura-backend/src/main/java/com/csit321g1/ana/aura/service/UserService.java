@@ -1,75 +1,358 @@
+
 package com.csit321g1.ana.aura.service;
 
 import com.csit321g1.ana.aura.model.User;
 import com.csit321g1.ana.aura.repository.UserRepository;
-import org.springframework.beans.factory.annotation.Autowired;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.Locale;
 
 @Service
+@Transactional
 public class UserService {
 
-    @Autowired
-    private UserRepository userRepository;
+    private final UserRepository userRepository;
+    private final PasswordEncoder passwordEncoder;
 
-    @Autowired
-    private PasswordEncoder passwordEncoder;
-
-    /** Anyone who registers with this code becomes an adviser. Leave it empty to disable adviser sign-up. */
     @Value("${aura.adviser-code:}")
     private String adviserSecret;
 
-    public User registerStudent(User user, String adviserCode) {
-        if (userRepository.existsByEmailIgnoreCase(user.getEmail())) {
-            throw new RuntimeException("An account with this email already exists.");
-        }
-        if (userRepository.existsByStudentIdIgnoreCase(user.getStudentId())) {
-            throw new RuntimeException("This Student ID is already registered.");
+    public UserService(
+            UserRepository userRepository,
+            PasswordEncoder passwordEncoder
+    ) {
+        this.userRepository = userRepository;
+        this.passwordEncoder = passwordEncoder;
+    }
+
+    // ==========================================
+    // REGISTRATION
+    // ==========================================
+
+    public User registerStudent(
+            User input,
+            String adviserCode
+    ) {
+
+        String fullName = required(
+                input.getFullName(),
+                "Full name"
+        );
+
+        String studentId = required(
+                input.getStudentId(),
+                "Student ID"
+        );
+
+        String email = validateEmail(input.getEmail());
+
+        String course = required(
+                input.getCourse(),
+                "Course"
+        );
+
+        validatePassword(input.getPassword());
+
+        if (userRepository.existsByEmailIgnoreCase(email)) {
+            throw new IllegalArgumentException(
+                    "An account with this email already exists."
+            );
         }
 
-        user.setId(null); // never let a client choose the id (it would overwrite another user)
-        boolean adviser = !adviserSecret.isBlank() && adviserSecret.equals(adviserCode);
+        if (userRepository.existsByStudentIdIgnoreCase(studentId)) {
+            throw new IllegalArgumentException(
+                    "This Student ID is already registered."
+            );
+        }
+
+        boolean adviser =
+                adviserSecret != null
+                && !adviserSecret.isBlank()
+                && adviserSecret.equals(adviserCode);
+
+        // Create a new entity using only permitted fields.
+        User user = new User();
+
+        user.setFullName(fullName);
+        user.setStudentId(studentId);
+        user.setEmail(email);
+        user.setCourse(course);
         user.setRole(adviser ? "adviser" : "student");
-        user.setPassword(passwordEncoder.encode(user.getPassword()));
+
+        user.setPassword(
+                passwordEncoder.encode(input.getPassword())
+        );
+
         return userRepository.save(user);
     }
 
-    public User loginStudent(String identifier, String password) {
-        String id = identifier.trim().toLowerCase();
-        User user = userRepository.findByEmailIgnoreCaseOrStudentIdIgnoreCase(id, id)
-                .orElseThrow(() -> new RuntimeException("Invalid email/Student ID or password."));
-        if (!passwordMatches(user, password)) {
-            throw new RuntimeException("Invalid email/Student ID or password.");
+    // ==========================================
+    // LOGIN
+    // ==========================================
+
+    public User loginStudent(
+            String identifier,
+            String password
+    ) {
+
+        if (identifier == null
+                || identifier.isBlank()
+                || password == null
+                || password.isBlank()) {
+
+            throw new IllegalArgumentException(
+                    "Identifier and password are required."
+            );
         }
+
+        String id = identifier
+                .trim()
+                .toLowerCase(Locale.ROOT);
+
+        User user = userRepository
+                .findByEmailIgnoreCaseOrStudentIdIgnoreCase(id, id)
+                .orElseThrow(() ->
+                        new IllegalArgumentException(
+                                "Invalid email/Student ID or password."
+                        )
+                );
+
+        if (!passwordMatches(user, password)) {
+            throw new IllegalArgumentException(
+                    "Invalid email/Student ID or password."
+            );
+        }
+
         return user;
     }
 
-    public void changePassword(Long userId, String currentPassword, String newPassword) {
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> new RuntimeException("User not found."));
-        if (!passwordMatches(user, currentPassword)) {
-            throw new RuntimeException("Current password is incorrect.");
+    // ==========================================
+    // GET AUTHENTICATED USER
+    // ==========================================
+
+    @Transactional(readOnly = true)
+    public User getUserById(Long userId) {
+
+        return userRepository.findById(userId)
+                .orElseThrow(() ->
+                        new IllegalArgumentException(
+                                "User not found."
+                        )
+                );
+    }
+
+    // ==========================================
+    // UPDATE PROFILE
+    // ==========================================
+
+    public User updateProfile(
+            Long userId,
+            String fullName,
+            String email,
+            String studentId
+    ) {
+
+        User user = getUserById(userId);
+
+        String cleanName = required(
+                fullName,
+                "Full name"
+        );
+
+        String cleanEmail = validateEmail(email);
+
+        String cleanStudentId = required(
+                studentId,
+                "Student ID"
+        );
+
+        if (userRepository
+                .existsByEmailIgnoreCaseAndIdNot(
+                        cleanEmail,
+                        userId
+                )) {
+
+            throw new IllegalArgumentException(
+                    "This email is already used by another account."
+            );
         }
-        user.setPassword(passwordEncoder.encode(newPassword));
+
+        if (userRepository
+                .existsByStudentIdIgnoreCaseAndIdNot(
+                        cleanStudentId,
+                        userId
+                )) {
+
+            throw new IllegalArgumentException(
+                    "This Student ID is already used by another account."
+            );
+        }
+
+        user.setFullName(cleanName);
+        user.setEmail(cleanEmail);
+        user.setStudentId(cleanStudentId);
+
+        return userRepository.save(user);
+    }
+
+    // ==========================================
+    // CHANGE PASSWORD
+    // ==========================================
+
+    public void changePassword(
+            Long userId,
+            String currentPassword,
+            String newPassword
+    ) {
+
+        User user = getUserById(userId);
+
+        if (currentPassword == null
+                || currentPassword.isBlank()) {
+
+            throw new IllegalArgumentException(
+                    "Current password is required."
+            );
+        }
+
+        validatePassword(newPassword);
+
+        if (!passwordMatches(user, currentPassword)) {
+            throw new IllegalArgumentException(
+                    "Current password is incorrect."
+            );
+        }
+
+        if (currentPassword.equals(newPassword)) {
+            throw new IllegalArgumentException(
+                    "New password must differ from your current password."
+            );
+        }
+
+        user.setPassword(
+                passwordEncoder.encode(newPassword)
+        );
+
+        user.setPasswordChangedAt(Instant.now());
+
         userRepository.save(user);
     }
 
-    public User getUserById(Long userId) {
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> new RuntimeException("User not found."));
-        user.setPassword(null);
-        return user;
+    // ==========================================
+    // VALIDATION HELPERS
+    // ==========================================
+
+    private String required(
+            String value,
+            String field
+    ) {
+
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException(
+                    field + " is required."
+            );
+        }
+
+        String clean = value.trim();
+
+        if (clean.length() > 255) {
+            throw new IllegalArgumentException(
+                    field + " must not exceed 255 characters."
+            );
+        }
+
+        return clean;
     }
 
-    /** Accepts BCrypt hashes, and upgrades old plaintext rows to BCrypt the first time they log in. */
-    private boolean passwordMatches(User u, String raw) {
-        String stored = u.getPassword();
-        if (stored == null || raw == null) return false;
-        if (stored.startsWith("$2")) return passwordEncoder.matches(raw, stored);
-        if (!stored.equals(raw)) return false; // legacy plaintext row
-        u.setPassword(passwordEncoder.encode(raw));
-        userRepository.save(u);
+    private String validateEmail(String value) {
+
+        String email = required(value, "Email")
+                .toLowerCase(Locale.ROOT);
+
+        if (!email.matches(
+                "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+        )) {
+            throw new IllegalArgumentException(
+                    "Enter a valid email address."
+            );
+        }
+
+        return email;
+    }
+
+    private void validatePassword(String password) {
+
+        if (password == null
+                || password.isBlank()
+                || password.length() < 8) {
+
+            throw new IllegalArgumentException(
+                    "Password must be at least 8 characters."
+            );
+        }
+
+        if (password.getBytes(
+                StandardCharsets.UTF_8
+        ).length > 72) {
+
+            throw new IllegalArgumentException(
+                    "Password must not exceed 72 UTF-8 bytes."
+            );
+        }
+    }
+
+    // ==========================================
+    // PASSWORD VERIFICATION
+    // ==========================================
+
+    private boolean passwordMatches(
+            User user,
+            String raw
+    ) {
+
+        String stored = user.getPassword();
+
+        if (stored == null || raw == null) {
+            return false;
+        }
+
+        if (stored.startsWith("$2")) {
+            return passwordEncoder.matches(raw, stored);
+        }
+
+        // Temporary compatibility for existing
+        // legacy plaintext accounts.
+
+        if (!stored.equals(raw)) {
+            return false;
+        }
+
+        validateLegacyPasswordLength(raw);
+
+        user.setPassword(
+                passwordEncoder.encode(raw)
+        );
+
+        userRepository.save(user);
+
         return true;
+    }
+
+    private void validateLegacyPasswordLength(String raw) {
+
+        if (raw.getBytes(
+                StandardCharsets.UTF_8
+        ).length > 72) {
+
+            throw new IllegalArgumentException(
+                    "Password reset is required."
+            );
+        }
     }
 }

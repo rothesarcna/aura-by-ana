@@ -1,189 +1,195 @@
-import axios from "axios";
 
-/*
- * AURA auth service.
- *
- * Online mode  : talks to the Spring Boot API at API_URL (same contract as before).
- * Offline mode : if the API cannot be reached at all (server not running, no
- *                network), the same functions fall back to accounts stored in
- *                this browser's localStorage, so the whole front end can be
- *                demoed and tested without a backend.
- *
- * NOTE: offline accounts are for demo/testing only. They live in localStorage
- * and must never be treated as real security.
- */
+import {
+  api,
+  errorMessage,
+  clearCsrfToken,
+} from "./apiClient";
 
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8080/api/auth";
-const SESSION_KEY = "aura_session";
-const USERS_KEY = "aura_offline_users";
+let currentUser = null;
 
-// axios only has no `response` when the server could not be reached.
-const isOffline = (error) => !error.response;
+/* ---------- Authentication state ---------- */
 
-/* ---------- helpers for offline mode ---------- */
-
-async function sha256(text) {
-  if (globalThis.crypto?.subtle) {
-    const buf = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-    return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
-  }
-  return `plain:${text}`;
-}
-
-function readUsers() {
-  try {
-    return JSON.parse(localStorage.getItem(USERS_KEY) || "[]");
-  } catch {
-    return [];
-  }
-}
-
-const writeUsers = (users) => localStorage.setItem(USERS_KEY, JSON.stringify(users));
-const toSafeUser = ({ passwordHash: _hash, ...safe }) => safe;
-const saveSession = (user) => localStorage.setItem(SESSION_KEY, JSON.stringify(user));
-
-async function ensureDemoUser() {
-  const users = readUsers();
-  if (users.some((u) => u.email === "demo@aura.edu.ph")) return users;
-  users.push({
-    id: "demo-user",
-    fullName: "Ana Reyes",
-    studentId: "2023-0001",
-    email: "demo@aura.edu.ph",
-    course: "BSIT",
-    role: "student",
-    passwordHash: await sha256("demo1234"),
-    passwordChangedAt: null,
-  });
-  writeUsers(users);
-  return users;
-}
-
-/* ---------- public API ---------- */
-
-export async function registerStudent(userData) {
-  try {
-    const response = await axios.post(`${API_URL}/register`, userData);
-    return response.data;
-  } catch (error) {
-    if (!isOffline(error)) {
-      throw new Error(error.response?.data?.error || "Registration failed");
-    }
-    // Offline fallback
-    const users = await ensureDemoUser();
-    const email = (userData.email || "").trim().toLowerCase();
-    const studentId = (userData.studentId || "").trim();
-    if (users.some((u) => u.email.toLowerCase() === email)) {
-      throw new Error("An account with that email already exists.");
-    }
-    if (users.some((u) => u.studentId === studentId)) {
-      throw new Error("An account with that student ID already exists.");
-    }
-    const { password, ...rest } = userData;
-    const user = {
-      ...rest,
-      email,
-      studentId,
-      id: `u-${Date.now().toString(36)}`,
-      role: "student",
-      passwordHash: await sha256(password),
-      passwordChangedAt: null,
-    };
-    users.push(user);
-    writeUsers(users);
-    return toSafeUser(user);
-  }
-}
-
-export async function loginStudent(identifier, password) {
-  try {
-    const response = await axios.post(`${API_URL}/login`, { identifier, password });
-    const safeUser = response.data;
-    saveSession(safeUser);
-    return safeUser;
-  } catch (error) {
-    if (!isOffline(error)) {
-      throw new Error(error.response?.data?.error || "Login failed");
-    }
-    // Offline fallback
-    const users = await ensureDemoUser();
-    const id = identifier.trim().toLowerCase();
-    const hash = await sha256(password);
-    const found = users.find(
-      (u) => (u.email.toLowerCase() === id || (u.studentId || "").toLowerCase() === id) && u.passwordHash === hash
-    );
-    if (!found) throw new Error("Invalid email/student ID or password.");
-    const safe = toSafeUser(found);
-    saveSession(safe);
-    return safe;
-  }
+function saveSession(user) {
+  currentUser = user ?? null;
+  return currentUser;
 }
 
 export function getCurrentUser() {
+  return currentUser;
+}
+
+export function clearSession() {
+  currentUser = null;
+  clearCsrfToken();
+}
+
+/* ---------- Registration ---------- */
+
+export async function registerStudent(userData) {
   try {
-    return JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
-  } catch {
-    return null;
+    const {
+      fullName,
+      studentId,
+      email,
+      course,
+      password,
+      adviserCode,
+    } = userData;
+
+    const response = await api.post(
+      "/auth/register",
+      {
+        fullName: fullName.trim(),
+        studentId: studentId.trim(),
+        email: email.trim().toLowerCase(),
+        course: course.trim(),
+        password,
+      },
+      {
+        params: adviserCode
+          ? { adviserCode }
+          : {},
+      }
+    );
+
+    return response.data;
+  } catch (error) {
+    throw new Error(errorMessage(error));
   }
 }
 
-export function logout() {
-  localStorage.removeItem(SESSION_KEY);
-}
+/* ---------- Login ---------- */
 
-export async function updateProfile({ fullName, email, studentId }) {
-  // TODO: replace with a Spring Boot endpoint (e.g. PUT /api/auth/profile) when it exists.
-  const session = getCurrentUser();
-  if (!session) throw new Error("Not logged in.");
+export async function loginStudent(identifier, password) {
+  try {
+    const response = await api.post("/auth/login", {
+      identifier: identifier.trim(),
+      password,
+    });
 
-  const patch = { fullName, email, ...(studentId !== undefined ? { studentId } : {}) };
-  const next = { ...session, ...patch };
-  saveSession(next);
+    clearCsrfToken();
 
-  // keep the offline account record in sync
-  const users = readUsers();
-  const i = users.findIndex((u) => u.id === session.id);
-  if (i >= 0) {
-    users[i] = { ...users[i], ...patch };
-    writeUsers(users);
+    return saveSession(response.data);
+  } catch (error) {
+    if (error.response?.status === 401) {
+      throw new Error(
+        "Invalid email, student ID, or password."
+      );
+    }
+
+    throw new Error(errorMessage(error));
   }
-  return next;
 }
+
+/* ---------- Restore session ---------- */
+
+export async function restoreSession() {
+  try {
+    const response = await api.get("/auth/me");
+
+    return saveSession(response.data);
+  } catch (error) {
+    clearSession();
+
+    if (error.response?.status === 401) {
+      return null;
+    }
+
+    throw new Error(errorMessage(error));
+  }
+}
+
+/* ---------- Logout ---------- */
+
+export async function logout() {
+  try {
+    await api.post("/auth/logout");
+
+    clearSession();
+  } catch (error) {
+    if (error.response?.status === 401) {
+      clearSession();
+      return;
+    }
+
+    throw new Error(errorMessage(error));
+  }
+}
+
+/* ---------- Profile management ---------- */
+
+export async function updateProfile({
+  fullName,
+  email,
+  studentId,
+}) {
+  if (!getCurrentUser()) {
+    throw new Error("You must sign in first.");
+  }
+
+  try {
+    const response = await api.put("/auth/profile", {
+      fullName: fullName.trim(),
+      email: email.trim().toLowerCase(),
+      studentId: studentId.trim(),
+    });
+
+    return saveSession(response.data);
+  } catch (error) {
+    throw new Error(errorMessage(error));
+  }
+}
+
+/* ---------- Password management ---------- */
 
 export async function changePassword(current, next) {
-  const session = getCurrentUser();
-  if (!session) throw new Error("Not logged in.");
+  if (!getCurrentUser()) {
+    throw new Error("You must sign in first.");
+  }
 
-  const stamp = new Date().toISOString();
+  if (!current) {
+    throw new Error("Current password is required.");
+  }
+
+  if (!next || next.length < 8) {
+    throw new Error(
+      "New password must be at least 8 characters."
+    );
+  }
+
+  if (current === next) {
+    throw new Error(
+      "New password must differ from your current password."
+    );
+  }
+
   try {
-    await axios.put(`${API_URL}/change-password`, {
-      userId: session.id,
+    await api.put("/auth/change-password", {
       currentPassword: current,
       newPassword: next,
     });
   } catch (error) {
-    if (!isOffline(error)) {
-      throw new Error(error.response?.data?.error || "Failed to change password.");
-    }
-    // Offline fallback
-    const users = readUsers();
-    const i = users.findIndex((u) => u.id === session.id);
-    if (i < 0) throw new Error("Account not found.");
-    if (users[i].passwordHash !== (await sha256(current))) {
-      throw new Error("Current password is incorrect.");
-    }
-    users[i] = { ...users[i], passwordHash: await sha256(next), passwordChangedAt: stamp };
-    writeUsers(users);
+    throw new Error(errorMessage(error));
   }
-  const updated = { ...session, passwordChangedAt: stamp };
-  saveSession(updated);
-  return updated;
+
+  // Reload the actual database-backed user,
+  // including the password change timestamp.
+
+  const updatedUser = await restoreSession();
+
+  if (!updatedUser) {
+    throw new Error(
+      "Password changed. Please sign in again."
+    );
+  }
+
+  return updatedUser;
 }
 
+/* ---------- Account deletion ---------- */
+
 export async function deleteAccount() {
-  const session = getCurrentUser();
-  if (!session) return;
-  // TODO: call a Spring Boot endpoint once one exists (e.g. DELETE /api/auth/account).
-  writeUsers(readUsers().filter((u) => u.id !== session.id));
-  logout();
+  throw new Error(
+    "Account deletion is not available yet."
+  );
 }

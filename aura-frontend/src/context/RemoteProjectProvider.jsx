@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getCurrentUser } from "../services/authService";
+import { useAuth } from "./AuthContext";
 import { errorMessage } from "../services/apiClient";
 import { deriveRevisions, projectApi, toNumber } from "../services/projectApi";
 import { defaultSettings } from "../data/mockData";
@@ -13,8 +13,7 @@ import { ProjectContext } from "./sharedProjectContext";
  *   affected project is reloaded, so the screen always shows what the server holds.
  * - Failed requests never throw into the pages; the message lands in `error` and is shown in a banner.
  * - A few things have no server endpoint yet and stay in this browser (localStorage): files and links,
- *   member responsibilities, settings, and the notification list. Notifications about deadlines, overdue
- *   tasks and open feedback are recomputed from the server data every time a project loads.
+ *   and settings. Member responsibilities and notifications use server endpoints.
  */
 
 const EMPTY = { components: [], revisions: [], feedback: [], feedbackHistory: [], files: [], history: [], members: [], submissions: [], tasks: [] };
@@ -59,8 +58,8 @@ const average = (list) => (list.length ? Math.round(list.reduce((s, c) => s + (c
 
 
 export function RemoteProjectProvider({ children }) {
-  const [user, setUser] = useState(() => getCurrentUser());
-  const [storageKey] = useState(() => storageKeyFor(getCurrentUser()));
+  const { user, refreshUser } = useAuth();
+  const [storageKey] = useState(() => storageKeyFor(user));
   const [local, setLocal] = useState(() => loadLocal(storageKey));
   const [projects, setProjects] = useState([]);
   const [workspaces, setWorkspaces] = useState({});
@@ -88,7 +87,7 @@ export function RemoteProjectProvider({ children }) {
     selectedRef.current = selectedId;
   }, [selectedId]);
 
-  // keep this browser's own data (files, settings, notifications, selection) across reloads
+  // Keep browser-local files, settings and selection across reloads.
   useEffect(() => {
     try {
       localStorage.setItem(storageKey, JSON.stringify(local));
@@ -290,16 +289,6 @@ export function RemoteProjectProvider({ children }) {
     },
 
     /* feedback */
-    addFeedback: ({ componentId, type, givenBy, text }) =>
-      run(() =>
-        projectApi.createFeedback(sid(), {
-          componentId: toNumber(componentId),
-          type,
-          text: text.trim(),
-          givenBy: givenBy?.trim() || null,
-        })
-      ),
-
     // The instructor changed their instructions: keeps the old version and records a new one.
     reviseFeedback: (id, { text, reason }) =>
       run(() => projectApi.reviseFeedback(sid(), id, { text: text.trim(), reason: reason?.trim() || null })),
@@ -337,21 +326,6 @@ export function RemoteProjectProvider({ children }) {
     setRevisionStatus: (id, status) => run(() => projectApi.setComponentStatus(sid(), id, status)),
 
     /* next actions: tasks, optionally linked to a feedback item */
-    addTask: async ({ title, assignee = "", componentId = "", due = "", feedbackId = "", status = "To Do" }) => {
-      if (!feedbackId && !componentId) {
-        setError("Choose a component (or open a feedback item) for this task.");
-        return null;
-      }
-      const body = { title: title.trim(), assigneeId: toNumber(assignee), dueDate: due || null, status };
-      const created = await run(() =>
-        feedbackId
-          ? projectApi.createFeedbackTask(sid(), feedbackId, body)
-          : projectApi.createTask(sid(), { ...body, componentId: toNumber(componentId) })
-      );
-      if (created && assignee) pushNote("team", `${memberName(assignee)} was assigned: ${title.trim()}`);
-      return created;
-    },
-
     setTaskStatus: (id, status) => run(() => projectApi.setTaskStatus(sid(), id, status)),
 
     deleteTask: (id) => run(() => projectApi.deleteTask(sid(), id)),
@@ -360,68 +334,47 @@ export function RemoteProjectProvider({ children }) {
     addMember: ({ name, role = "Member", email = "" }) =>
       run(() => projectApi.addMember(sid(), { name: name.trim(), role, email: email.trim() || null })),
 
-    // Not stored on the server yet: kept in this browser.
-    addResponsibility: (memberId, text) =>
-      patchLocalProject((l, id) => {
-        const forProject = l.responsibilities[id] || {};
-        return {
-          ...l,
-          responsibilities: { ...l.responsibilities, [id]: { ...forProject, [memberId]: [...(forProject[memberId] || []), text] } },
-        };
-      }),
-
-    /* files and links (browser only: there is no file endpoint yet) */
-    addFile: ({ kind, name, url, size, componentId }) => {
-      const f = { id: uid("x"), kind, name, url, size, componentId, addedBy: user?.fullName || "You", date: nowIso() };
-      patchLocalProject((l, id) => ({ ...l, files: { ...l.files, [id]: [f, ...(l.files[id] || [])] } }));
-      pushNote("team", `${f.addedBy} added ${name}`);
-    },
-
     setFileComponent: (fileId, componentId) =>
       patchLocalProject((l, id) => ({
         ...l,
         files: { ...l.files, [id]: (l.files[id] || []).map((f) => (f.id === fileId ? { ...f, componentId } : f)) },
       })),
 
-    // addComponent body: add  type: form.type || "Other",
-// updateComponent body: add  type: patch.type ?? cur.type,
+    addFeedback: ({ componentId, type, givenBy, text, clarifiesFeedbackId }) =>
+      run(() =>
+        projectApi.createFeedback(sid(), {
+          componentId: toNumber(componentId),
+          type,
+          text: text.trim(),
+          givenBy: givenBy?.trim() || null,
+          clarifiesFeedbackId: toNumber(clarifiesFeedbackId),
+        })
+      ),
 
-addFeedback: ({ componentId, type, givenBy, text, clarifiesFeedbackId }) =>
-  run(() =>
-    projectApi.createFeedback(sid(), {
-      componentId: toNumber(componentId),
-      type,
-      text: text.trim(),
-      givenBy: givenBy?.trim() || null,
-      clarifiesFeedbackId: toNumber(clarifiesFeedbackId),
-    })
-  ),
+    addTask: async ({ title, assignee = "", componentId = "", due = "", feedbackId = "", status = "To Do", priority = "Medium" }) => {
+      if (!feedbackId && !componentId) {
+        setError("Choose a component (or open a feedback item) for this task.");
+        return null;
+      }
+      const body = { title: title.trim(), assigneeId: toNumber(assignee), dueDate: due || null, status, priority };
+      return run(() =>
+        feedbackId
+          ? projectApi.createFeedbackTask(sid(), feedbackId, body)
+          : projectApi.createTask(sid(), { ...body, componentId: toNumber(componentId) })
+      );
+    },
 
-addTask: async ({ title, assignee = "", componentId = "", due = "", feedbackId = "", status = "To Do", priority = "Medium" }) => {
-  if (!feedbackId && !componentId) {
-    setError("Choose a component (or open a feedback item) for this task.");
-    return null;
-  }
-  const body = { title: title.trim(), assigneeId: toNumber(assignee), dueDate: due || null, status, priority };
-  return run(() =>
-    feedbackId
-      ? projectApi.createFeedbackTask(sid(), feedbackId, body)
-      : projectApi.createTask(sid(), { ...body, componentId: toNumber(componentId) })
-  );
-},
-
-// add after setTaskStatus
-updateTask: (id, patch) =>
-  run(() => {
-    const t = ws.tasks.find((x) => x.id === id);
-    return projectApi.updateTask(sid(), id, {
-      title: patch.title ?? t.title,
-      description: patch.description ?? t.description,
-      assigneeId: toNumber("assignee" in patch ? patch.assignee : t.assignee),
-      dueDate: ("due" in patch ? patch.due : t.due) || null,
-      priority: patch.priority ?? t.priority,
-    });
-  }),
+    updateTask: (id, patch) =>
+      run(() => {
+        const t = ws.tasks.find((x) => x.id === id);
+        return projectApi.updateTask(sid(), id, {
+          title: patch.title ?? t.title,
+          description: patch.description ?? t.description,
+          assigneeId: toNumber("assignee" in patch ? patch.assignee : t.assignee),
+          dueDate: ("due" in patch ? patch.due : t.due) || null,
+          priority: patch.priority ?? t.priority,
+        });
+      }),
 
     addResponsibility: (memberId, text) => {
       const m = ws.members.find((x) => x.id === memberId);
@@ -438,28 +391,39 @@ updateTask: (id, patch) =>
       return undefined;
     },
 
-    markRead: (id) => {
-      setNotifications((list) => list.map((n) => (n.id === id ? { ...n, read: true } : n)));
-      projectApi.markNotificationRead(id).catch(() => {});
-    },
-
-    markAllRead: (category) => {
-      const ids = notifications.filter((n) => !n.read && (!category || n.category === category)).map((n) => n.id);
-      setNotifications((list) => list.map((n) => (ids.includes(n.id) ? { ...n, read: true } : n)));
-      ids.forEach((id) => projectApi.markNotificationRead(id).catch(() => {}));
-    },
-
     removeFile: (fileId) =>
       patchLocalProject((l, id) => ({ ...l, files: { ...l.files, [id]: (l.files[id] || []).filter((f) => f.id !== fileId) } })),
 
-    /* notifications */
-    markRead: (id) => setLocal((l) => ({ ...l, notifications: l.notifications.map((n) => (n.id === id ? { ...n, read: true } : n)) })),
+    /* Server-backed notifications */
+    markRead: async (id) => {
+      try {
+        await projectApi.markNotificationRead(id);
+        setNotifications((list) => list.map((n) => n.id === id ? { ...n, read: true } : n));
+        setError("");
+        return true;
+      } catch (err) {
+        setError(errorMessage(err));
+        return null;
+      }
+    },
 
-    markAllRead: (category) =>
-      setLocal((l) => ({
-        ...l,
-        notifications: l.notifications.map((n) => (!category || n.category === category ? { ...n, read: true } : n)),
-      })),
+    markAllRead: async (category) => {
+      const ids = notifications.filter((n) => !n.read && (!category || n.category === category)).map((n) => n.id);
+      try {
+        const results = await Promise.allSettled(ids.map((id) => projectApi.markNotificationRead(id)));
+        const successfulIds = new Set(ids.filter((_, index) => results[index].status === "fulfilled"));
+        setNotifications((list) => list.map((n) => successfulIds.has(n.id) ? { ...n, read: true } : n));
+        if (successfulIds.size !== ids.length) {
+          setError("Some notifications could not be marked as read.");
+          return null;
+        }
+        setError("");
+        return true;
+      } catch (err) {
+        setError(errorMessage(err));
+        return null;
+      }
+    },
 
     /* settings */
     updateSettings: (patch) =>
@@ -488,7 +452,7 @@ updateTask: (id, patch) =>
       value={{
         data,
         user,
-        setUser,
+        setUser: refreshUser,
         settings: local.settings,
         setSettings: actions.updateSettings,
         projects,

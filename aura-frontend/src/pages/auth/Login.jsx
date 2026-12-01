@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { loginStudent } from "../../services/authService";
+import { useAuth } from "../../context/AuthContext";
 
 // Bundled static asset imports
 import auraLogo from "../../assets/aura.png";
@@ -18,19 +18,30 @@ export default function Login() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+
+    if (submitting) return;
+
     setError("");
 
     if (!identifier.trim() || !password) {
       return setError("Please fill in all fields.");
     }
 
+    setSubmitting(true);
+
     try {
-      await loginStudent(identifier, password);
-      navigate("/dashboard");
+      await login(identifier, password);
+
+      navigate("/dashboard", { replace: true });
     } catch (err) {
       setError(err.message || "Invalid credentials.");
+    } finally {
+      setSubmitting(false);
     }
   };
+
+const { login } = useAuth();
+const [submitting, setSubmitting] = useState(false);
 
   return (
     <div className="auth-layout">
@@ -161,7 +172,13 @@ export default function Login() {
               />
             </div>
 
-            <button type="submit" className="auth-btn">Log In</button>
+            <button
+              type="submit"
+              className="auth-btn"
+              disabled={submitting}
+            >
+              {submitting ? "Signing in..." : "Log In"}
+            </button>
 
             <p className="auth-switch">
               No account yet? <Link to="/register">Register</Link>
@@ -171,4 +188,4 @@ export default function Login() {
       </main>
     </div>
   );
-}
+}

@@ -18,6 +18,10 @@ import com.csit321g1.ana.aura.repository.UserRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+
 @Service
 @Transactional(readOnly = true)
 public class AccessService {
@@ -46,12 +50,49 @@ public class AccessService {
         this.tasks = tasks;
     }
 
-    public User requireUser(Long userId) {
-        if (userId == null) {
-            throw new UnauthorizedException("Missing X-User-Id header. Sign in first.");
+    
+    public Long authenticatedUserId() {
+
+        Authentication authentication =
+                SecurityContextHolder.getContext()
+                        .getAuthentication();
+
+        if (authentication == null
+                || !authentication.isAuthenticated()
+                || authentication instanceof AnonymousAuthenticationToken) {
+
+            throw new UnauthorizedException(
+                    "You must sign in first."
+            );
         }
-        return users.findById(userId).orElseThrow(() -> new UnauthorizedException("Unknown user. Sign in again."));
+
+        try {
+            return Long.valueOf(authentication.getName());
+
+        } catch (NumberFormatException e) {
+            throw new UnauthorizedException(
+                    "Invalid session. Please sign in again."
+            );
+        }
     }
+
+    public User requireUser(Long userId) {
+
+        Long authenticatedId = authenticatedUserId();
+
+        // Reject attempts to impersonate another user.
+        if (userId != null && !authenticatedId.equals(userId)) {
+            throw new UnauthorizedException(
+                    "Invalid user identity."
+            );
+        }
+
+        return users.findById(authenticatedId)
+                .orElseThrow(() -> new UnauthorizedException(
+                        "Your account could not be found. Please sign in again."
+                ));
+    }
+
 
     public ProjectAccess require(Long projectId, Long userId) {
         User user = requireUser(userId);

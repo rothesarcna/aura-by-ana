@@ -12,6 +12,12 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
 import java.time.LocalDate;
+import java.util.HashMap;
+import java.util.Map;
+import org.springframework.mock.web.MockHttpSession;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.print;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -25,28 +31,35 @@ class ProjectWorkflowApiTests {
     WebApplicationContext context;
 
     MockMvc mvc;
+    final Map<Long, MockHttpSession> sessions = new HashMap<>();
 
     @BeforeEach
     void setUp() {
-        mvc = MockMvcBuilders.webAppContextSetup(context).build();
+        mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
     }
 
     private String json(MockHttpServletRequestBuilder req, Long userId, String body, int expected) throws Exception {
         if (userId != null) {
-            req.header("X-User-Id", userId);
+            req.session(sessions.get(userId));
         }
         if (body != null) {
             req.contentType(MediaType.APPLICATION_JSON).content(body);
         }
-        return mvc.perform(req).andExpect(status().is(expected)).andReturn().getResponse().getContentAsString();
+        return mvc.perform(req.with(csrf())).andDo(print()).andExpect(status().is(expected)).andReturn().getResponse().getContentAsString();
     }
 
     private long register(String name, String email) throws Exception {
         String body = String.format(
-                "{\"fullName\":\"%s\",\"studentId\":\"%s\",\"email\":\"%s\",\"course\":\"BSIT\",\"password\":\"pw12345\"}",
+                "{\"fullName\":\"%s\",\"studentId\":\"%s\",\"email\":\"%s\",\"course\":\"BSIT\",\"password\":\"pw123456\"}",
                 name, "ID-" + email, email);
         String res = json(post("/api/auth/register"), null, body, 200);
-        return ((Number) JsonPath.read(res, "$.id")).longValue();
+        long userId = id(res);
+        MockHttpSession session = (MockHttpSession) mvc.perform(post("/api/auth/login")
+                .with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"identifier\":\"" + email + "\",\"password\":\"pw123456\"}"))
+                .andExpect(status().isOk()).andReturn().getRequest().getSession(false);
+        sessions.put(userId, session);
+        return userId;
     }
 
     private long id(String response) {
@@ -60,6 +73,12 @@ class ProjectWorkflowApiTests {
         long ken = register("Ken Tan", "ken" + suffix + "@school.edu.ph");
         long eve = register("Eve Outsider", "eve" + suffix + "@school.edu.ph");
         LocalDate today = LocalDate.now();
+        mvc.perform(get("/api/auth/me").session(sessions.get(ana)).header("X-User-Id", eve))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(ana))
+                .andExpect(jsonPath("$.password").doesNotExist());
+        mvc.perform(post("/api/projects").session(sessions.get(ana)).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"title\":\"Blocked\"}" )).andExpect(status().isForbidden());
+        mvc.perform(get("/api/projects").header("X-User-Id", ana)).andExpect(status().isUnauthorized());
 
         // Requirement 1: project + components with deadline and status
         String project = json(post("/api/projects"), ana,
@@ -83,26 +102,26 @@ class ProjectWorkflowApiTests {
         long kenMember = kenIds.get(0).longValue();
         long t = id(json(post("/api/projects/" + p + "/feedback/" + f + "/tasks"), ana,
                 "{\"title\":\"Reorganize 2.3\",\"assigneeId\":" + kenMember + ",\"dueDate\":\"" + today.plusDays(3) + "\"}", 201));
-        mvc.perform(get("/api/projects/" + p + "/tasks?mine=true").header("X-User-Id", ken))
+        mvc.perform(get("/api/projects/" + p + "/tasks?mine=true").session(sessions.get(ken)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1));
         json(patch("/api/projects/" + p + "/tasks/" + t + "/status"), ken, "{\"status\":\"Done\"}", 200);
 
         // Requirement 2: the instructor changes their mind, the earlier feedback is preserved
         json(post("/api/projects/" + p + "/feedback/" + f + "/revise"), ana,
                 "{\"text\":\"Group by theme and state the research gap.\",\"reason\":\"Emailed update\"}", 201);
-        mvc.perform(get("/api/projects/" + p + "/feedback?includeSuperseded=true").header("X-User-Id", ana))
+        mvc.perform(get("/api/projects/" + p + "/feedback?includeSuperseded=true").session(sessions.get(ana)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));
-        mvc.perform(get("/api/projects/" + p + "/feedback").header("X-User-Id", ana))
+        mvc.perform(get("/api/projects/" + p + "/feedback").session(sessions.get(ana)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1));
 
         // Requirement 4: document the change; history keeps everything
         json(post("/api/projects/" + p + "/revisions"), ken,
                 "{\"feedbackId\":" + f + ",\"summary\":\"Reorganized section 2.3\"}", 201);
-        mvc.perform(get("/api/projects/" + p + "/history?type=Revision").header("X-User-Id", ana))
+        mvc.perform(get("/api/projects/" + p + "/history?type=Revision").session(sessions.get(ana)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1));
 
         // Requirement 5: overview
-        mvc.perform(get("/api/projects/" + p + "/overview").header("X-User-Id", ana))
+        mvc.perform(get("/api/projects/" + p + "/overview").session(sessions.get(ana)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalComponents").value(1))
                 .andExpect(jsonPath("$.componentStatusCounts['Under Review']").value(1))
@@ -112,11 +131,13 @@ class ProjectWorkflowApiTests {
         // Deleting archives; history survives
         json(delete("/api/projects/" + p + "/components/" + c), ana, null, 200);
         json(get("/api/projects/" + p + "/components/" + c), ana, null, 404);
-        mvc.perform(get("/api/projects/" + p + "/history").header("X-User-Id", ana))
+        mvc.perform(get("/api/projects/" + p + "/history").session(sessions.get(ana)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(org.hamcrest.Matchers.greaterThan(5)));
 
         json(delete("/api/projects/" + p), ken, null, 403);
         json(delete("/api/projects/" + p), ana, null, 200);
         json(get("/api/projects"), null, null, 401);
+        mvc.perform(post("/api/auth/logout").session(sessions.get(ana)).with(csrf())).andExpect(status().isNoContent());
+        mvc.perform(get("/api/auth/me")).andExpect(status().isUnauthorized());
     }
 }

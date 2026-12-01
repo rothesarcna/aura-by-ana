@@ -1,5 +1,7 @@
 package com.csit321g1.ana.aura.controller;
 
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+
 import com.csit321g1.ana.aura.dto.HistoryDtos.HistoryResponse;
 import com.csit321g1.ana.aura.dto.HistoryDtos.RevisionRequest;
 import com.csit321g1.ana.aura.service.HistoryService;
@@ -11,7 +13,6 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -33,7 +34,7 @@ public class HistoryController {
     // GET /api/projects/{id}/history?type=Revision&componentId=&feedbackId=&taskId=&from=&to=&q=
     @GetMapping("/history")
     public ResponseEntity<List<HistoryResponse>> history(
-            @RequestHeader(value = ApiHeaders.USER_ID, required = false) Long userId,
+            @AuthenticationPrincipal(expression = "T(java.lang.Long).valueOf(#this)") Long userId,
             @PathVariable("projectId") Long projectId,
             @RequestParam(name = "type", required = false) String type,
             @RequestParam(name = "componentId", required = false) Long componentId,
@@ -48,7 +49,7 @@ public class HistoryController {
     // POST /api/projects/{id}/revisions - document a change made in response to feedback
     @PostMapping("/revisions")
     public ResponseEntity<HistoryResponse> recordRevision(
-            @RequestHeader(value = ApiHeaders.USER_ID, required = false) Long userId,
+            @AuthenticationPrincipal(expression = "T(java.lang.Long).valueOf(#this)") Long userId,
             @PathVariable("projectId") Long projectId,
             @Valid @RequestBody RevisionRequest body) {
         return ResponseEntity.status(HttpStatus.CREATED).body(service.recordRevision(userId, projectId, body));

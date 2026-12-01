@@ -1,5 +1,7 @@
 package com.csit321g1.ana.aura.controller;
 
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+
 import com.csit321g1.ana.aura.dto.TaskDtos.TaskRequest;
 import com.csit321g1.ana.aura.dto.TaskDtos.TaskResponse;
 import com.csit321g1.ana.aura.dto.TaskDtos.TaskStatusRequest;
@@ -15,7 +17,6 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -37,7 +38,7 @@ public class TaskController {
     // POST /api/projects/{id}/tasks - body may carry feedbackId (linked task) or componentId (general task)
     @PostMapping
     public ResponseEntity<TaskResponse> create(
-            @RequestHeader(value = ApiHeaders.USER_ID, required = false) Long userId,
+            @AuthenticationPrincipal(expression = "T(java.lang.Long).valueOf(#this)") Long userId,
             @PathVariable("projectId") Long projectId,
             @Valid @RequestBody TaskRequest body) {
         return ResponseEntity.status(HttpStatus.CREATED).body(service.create(userId, projectId, body, null));
@@ -46,7 +47,7 @@ public class TaskController {
     // GET /api/projects/{id}/tasks?status=To Do&assigneeId=2&mine=true&componentId=&feedbackId=&dueFrom=&dueTo=&overdue=true&q=
     @GetMapping
     public ResponseEntity<List<TaskResponse>> list(
-            @RequestHeader(value = ApiHeaders.USER_ID, required = false) Long userId,
+            @AuthenticationPrincipal(expression = "T(java.lang.Long).valueOf(#this)") Long userId,
             @PathVariable("projectId") Long projectId,
             @RequestParam(name = "status", required = false) String status,
             @RequestParam(name = "assigneeId", required = false) Long assigneeId,
@@ -63,7 +64,7 @@ public class TaskController {
 
     @GetMapping("/{taskId}")
     public ResponseEntity<TaskResponse> get(
-            @RequestHeader(value = ApiHeaders.USER_ID, required = false) Long userId,
+            @AuthenticationPrincipal(expression = "T(java.lang.Long).valueOf(#this)") Long userId,
             @PathVariable("projectId") Long projectId,
             @PathVariable("taskId") Long taskId) {
         return ResponseEntity.ok(service.get(userId, projectId, taskId));
@@ -71,7 +72,7 @@ public class TaskController {
 
     @PutMapping("/{taskId}")
     public ResponseEntity<TaskResponse> update(
-            @RequestHeader(value = ApiHeaders.USER_ID, required = false) Long userId,
+            @AuthenticationPrincipal(expression = "T(java.lang.Long).valueOf(#this)") Long userId,
             @PathVariable("projectId") Long projectId,
             @PathVariable("taskId") Long taskId,
             @Valid @RequestBody TaskRequest body) {
@@ -80,7 +81,7 @@ public class TaskController {
 
     @PatchMapping("/{taskId}/status")
     public ResponseEntity<TaskResponse> setStatus(
-            @RequestHeader(value = ApiHeaders.USER_ID, required = false) Long userId,
+            @AuthenticationPrincipal(expression = "T(java.lang.Long).valueOf(#this)") Long userId,
             @PathVariable("projectId") Long projectId,
             @PathVariable("taskId") Long taskId,
             @Valid @RequestBody TaskStatusRequest body) {
@@ -89,7 +90,7 @@ public class TaskController {
 
     @DeleteMapping("/{taskId}")
     public ResponseEntity<Map<String, String>> delete(
-            @RequestHeader(value = ApiHeaders.USER_ID, required = false) Long userId,
+            @AuthenticationPrincipal(expression = "T(java.lang.Long).valueOf(#this)") Long userId,
             @PathVariable("projectId") Long projectId,
             @PathVariable("taskId") Long taskId) {
         service.delete(userId, projectId, taskId);

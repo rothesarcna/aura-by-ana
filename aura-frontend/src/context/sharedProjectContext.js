@@ -1,10 +1,9 @@
 import { createContext, useContext } from "react";
 
-/*
- * The context object and hook live here so both providers (localStorage and server-backed) can use them
- * without importing each other.
- */
 export const ProjectContext = createContext(null);
 
-// eslint-disable-next-line react-refresh/only-export-components
-export const useProject = () => useContext(ProjectContext);
+export function useProject() {
+  const context = useContext(ProjectContext);
+  if (!context) throw new Error("useProject must be used inside ProjectProvider.");
+  return context;
+}
