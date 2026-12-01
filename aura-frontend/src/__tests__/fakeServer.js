@@ -39,6 +39,7 @@ export function installFakeServer({
     history: [],
     notifications: [],
     submissions: [],
+    files: [],
     accounts: [],
     requests: [],
     failNext: null,
@@ -1124,6 +1125,271 @@ export function installFakeServer({
         !canAccessProject(project)
       ) {
         fail(404, "Project not found.");
+      }
+
+      /* ================= PROJECT FILE MANAGEMENT ================= */
+
+      if (rest === "/files" || rest.startsWith("/files/")) {
+        const documents = () =>
+          s.files.filter(
+            (file) =>
+              sameId(file.projectId, pid) &&
+              !file.archived
+          );
+
+        const canModify = (file) =>
+          sameId(project.ownerId, user.id) ||
+          sameId(file.addedById, user.id);
+
+        const dto = (file) => {
+          const { content, archived, ...metadata } = file;
+
+          return {
+            ...metadata,
+            canEdit: canModify(file),
+            canDelete: canModify(file),
+          };
+        };
+
+        const validateName = (value) => {
+          const name = String(value || "").trim();
+
+          if (!name || name.length > 255) {
+            fail(400, "Invalid document name.");
+          }
+
+          return name;
+        };
+
+        const validateUrl = (value) => {
+          let parsed;
+
+          try {
+            parsed = new URL(String(value || "").trim());
+          } catch {
+            fail(400, "Invalid document URL.");
+          }
+
+          if (
+            !["http:", "https:"].includes(parsed.protocol) ||
+            !parsed.hostname ||
+            parsed.username ||
+            parsed.password ||
+            parsed.href.length > 2048
+          ) {
+            fail(400, "Invalid document URL.");
+          }
+
+          return parsed.href;
+        };
+
+        const resolveSection = (value, currentId = null) => {
+          if (value == null || value === "") return null;
+
+          if (sameId(value, currentId)) return Number(value);
+
+          const component = s.components.find(
+            (item) =>
+              sameId(item.id, value) &&
+              sameId(item.projectId, pid) &&
+              !item.archived
+          );
+
+          if (!component) {
+            fail(404, "Project section not found.");
+          }
+
+          return component.id;
+        };
+
+        const preventDuplicate = (kind, url, excludedId = null) => {
+          if (
+            documents().some(
+              (file) =>
+                file.kind === kind &&
+                file.url === url &&
+                !sameId(file.id, excludedId)
+            )
+          ) {
+            fail(409, "This document URL already exists.");
+          }
+        };
+
+        const createDocument = (values) => {
+          const file = {
+            id: id(),
+            projectId: pid,
+            componentId: null,
+            kind: "LINK",
+            name: "",
+            url: null,
+            originalFilename: null,
+            contentType: null,
+            sizeBytes: null,
+            addedById: user.id,
+            addedBy: user.fullName,
+            createdAt: now(),
+            updatedAt: now(),
+            archived: false,
+            ...values,
+          };
+
+          s.files.push(file);
+
+          return ok(dto(file), 201);
+        };
+
+        if (rest === "/files") {
+          if (method === "get") {
+            return ok(
+              documents()
+                .sort((a, b) => b.id - a.id)
+                .map(dto)
+            );
+          }
+
+          if (method === "post") {
+            const kind = String(body.kind || "").toUpperCase();
+
+            if (!["LINK", "REFERENCE"].includes(kind)) {
+              fail(400, "Invalid document type.");
+            }
+
+            const name = validateName(body.name);
+            const url = validateUrl(body.url);
+            const componentId = resolveSection(body.componentId);
+
+            preventDuplicate(kind, url);
+
+            return createDocument({
+              kind,
+              name,
+              url,
+              componentId,
+            });
+          }
+        }
+
+        if (rest === "/files/upload" && method === "post") {
+          if (!(body instanceof FormData)) {
+            fail(400, "Multipart form data is required.");
+          }
+
+          const upload = body.get("file");
+
+          if (!upload || !upload.size) {
+            fail(400, "Select a non-empty file.");
+          }
+
+          if (upload.size > 5 * 1024 * 1024) {
+            fail(400, "Files cannot exceed 5 MB.");
+          }
+
+          const filename = String(upload.name || "")
+            .split(/[\\/]/)
+            .pop();
+
+          const extension = filename
+            .split(".")
+            .pop()
+            .toLowerCase();
+
+          const allowed = [
+            "pdf", "doc", "docx",
+            "xls", "xlsx",
+            "ppt", "pptx",
+            "txt", "csv",
+            "png", "jpg", "jpeg",
+          ];
+
+          if (!allowed.includes(extension)) {
+            fail(400, "Unsupported file type.");
+          }
+
+          return createDocument({
+            kind: "FILE",
+            name: validateName(body.get("name") || filename),
+            originalFilename: filename,
+            contentType: upload.type || "application/octet-stream",
+            sizeBytes: upload.size,
+            componentId: resolveSection(body.get("componentId")),
+            content: upload,
+          });
+        }
+
+        const fileRoute = rest.match(
+          /^\/files\/(\d+)(\/download)?$/
+        );
+
+        if (fileRoute) {
+          const file = documents().find(
+            (item) => sameId(item.id, fileRoute[1])
+          );
+
+          if (!file) {
+            fail(404, "Document not found.");
+          }
+
+          if (fileRoute[2] === "/download") {
+            if (method === "get") {
+              if (file.kind !== "FILE" || !file.content) {
+                fail(400, "Document is not downloadable.");
+              }
+
+              return ok(file.content);
+            }
+          } else {
+            if (method === "get") {
+              return ok(dto(file));
+            }
+
+            if (method === "put") {
+              if (!canModify(file)) {
+                fail(403, "You cannot modify this document.");
+              }
+
+              const name = validateName(body.name);
+
+              const componentId = resolveSection(
+                body.componentId,
+                file.componentId
+              );
+
+              let url = null;
+
+              if (file.kind === "FILE") {
+                if (String(body.url || "").trim()) {
+                  fail(400, "Uploaded files cannot have a URL.");
+                }
+              } else {
+                url = validateUrl(body.url);
+                preventDuplicate(file.kind, url, file.id);
+              }
+
+              Object.assign(file, {
+                name,
+                url,
+                componentId,
+                updatedAt: now(),
+              });
+
+              return ok(dto(file));
+            }
+
+            if (method === "delete") {
+              if (!canModify(file)) {
+                fail(403, "You cannot remove this document.");
+              }
+
+              file.archived = true;
+              file.updatedAt = now();
+
+              return ok(null, 204);
+            }
+          }
+        }
+
+        fail(404, "Document endpoint not found.");
       }
 
       /* ================= PROJECT DETAILS ================= */
@@ -2299,7 +2565,7 @@ export function installFakeServer({
         // Prevent components from accidentally mutating
         // the fake server's internal records.
         data:
-          response.data == null
+          response.data instanceof Blob || response.data == null
             ? response.data
             : JSON.parse(
                 JSON.stringify(response.data)

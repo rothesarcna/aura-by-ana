@@ -48,13 +48,6 @@ const EMPTY = {
   tasks: [],
 };
 
-const uid = (prefix) =>
-  `${prefix}${Date.now().toString(36)}${Math.random()
-    .toString(36)
-    .slice(2, 6)}`;
-
-const nowIso = () => new Date().toISOString();
-
 const clone = (value) =>
   JSON.parse(JSON.stringify(value));
 
@@ -214,6 +207,7 @@ export function RemoteProjectProvider({ children }) {
         tasks: workspaceData.tasks,
         members: workspaceData.members,
         submissions: workspaceData.submissions,
+        files: workspaceData.files,
         history: workspaceData.history,
 
         feedback: workspaceData.feedbackAll.filter(
@@ -347,6 +341,8 @@ export function RemoteProjectProvider({ children }) {
     ) || EMPTY;
 
   const files = [
+    ...(ws.files || []),
+
     ...(ws.submissions || []).map((submission) => {
       const reference = submission.reference || "";
       const isLink = /^https?:\/\//i.test(reference);
@@ -356,19 +352,17 @@ export function RemoteProjectProvider({ children }) {
         id: `sub-${submission.id}`,
         submissionId: submission.id,
         kind: isLink ? "link" : "file",
-        name: submission.notes || reference,
+        name: reference || `Submission v${submission.version}`,
         url: isLink ? reference : "",
         size: `v${submission.version}`,
         addedBy: submission.submittedBy,
         date: submission.submittedAt,
+        source: "submission",
+        isSubmission: true,
+        canEdit: false,
+        canDelete: false,
       };
     }),
-    ...(
-      (
-        selectedProject &&
-        local.files[selectedProject.id]
-      ) || []
-    ),
   ];
 
   const permissions = getProjectPermissions(
@@ -427,13 +421,6 @@ export function RemoteProjectProvider({ children }) {
     project?.progress ?? 0;
 
   const sid = () => selectedRef.current;
-
-  const patchLocalProject = (fn) =>
-    setLocal((previous) => {
-      const id = sid();
-
-      return id ? fn(previous, id) : previous;
-    });
 
   const isOwnerOf = (projectId) => {
     const project = projects.find(
@@ -1620,68 +1607,156 @@ updateTask: (id, patch) => {
        FILES AND SUBMISSIONS
     ======================================== */
 
-    setFileComponent: (fileId, componentId) =>
-      patchLocalProject((previous, id) => ({
-        ...previous,
+    setFileComponent: (fileId, componentId) => {
+      const projectId = sid();
+      const file = findById(ws.files || [], fileId);
 
-        files: {
-          ...previous.files,
+      if (!file || !file.canEdit) {
+        return fail("You cannot modify this document.");
+      }
 
-          [id]: (previous.files[id] || []).map(
-            (file) =>
-              file.id === fileId
-                ? { ...file, componentId }
-                : file
-          ),
-        },
-      })),
+      if (componentId) {
+        const component = findById(
+          ws.components,
+          componentId
+        );
+
+        if (
+          !component ||
+          component.archived ||
+          !sameId(component.projectId, projectId)
+        ) {
+          return fail("Select a valid project section.");
+        }
+      }
+
+      return run(
+        () =>
+          projectApi.updateFile(projectId, fileId, {
+            name: file.name,
+            url: file.url,
+            componentId,
+          }),
+        { projectId }
+      );
+    },
 
     addFile: ({
       kind,
       name,
       url,
-      size,
-      componentId,
+      file,
+      componentId = "",
     }) => {
-      const file = {
-        id: uid("x"),
-        kind,
-        name,
-        url,
-        size,
-        componentId,
-        addedBy: user?.fullName || "You",
-        date: nowIso(),
-      };
+      const projectId = sid();
 
-      patchLocalProject((previous, id) => ({
-        ...previous,
+      if (!projectId || !permissions.canAccess) {
+        return fail("Project access is required.");
+      }
 
-        files: {
-          ...previous.files,
+      if (componentId) {
+        const component = findById(
+          ws.components,
+          componentId
+        );
 
-          [id]: [
-            file,
-            ...(previous.files[id] || []),
-          ],
-        },
-      }));
+        if (
+          !component ||
+          component.archived ||
+          !sameId(component.projectId, projectId)
+        ) {
+          return fail("Select a valid project section.");
+        }
+      }
 
-      return undefined;
+      if (kind === "file") {
+        if (!file || !file.size) {
+          return fail("Select a non-empty file.");
+        }
+
+        if (file.size > 5 * 1024 * 1024) {
+          return fail("Files cannot exceed 5 MB.");
+        }
+
+        return run(
+          () =>
+            projectApi.uploadFile(projectId, {
+              file,
+              name,
+              componentId,
+            }),
+          { projectId }
+        );
+      }
+
+      if (!["link", "reference"].includes(kind)) {
+        return fail("Invalid document type.");
+      }
+
+      return run(
+        () =>
+          projectApi.addFileLink(projectId, {
+            kind,
+            name,
+            url,
+            componentId,
+          }),
+        { projectId }
+      );
     },
 
-    removeFile: (fileId) =>
-      patchLocalProject((previous, id) => ({
-        ...previous,
+    updateFile: (fileId, patch) => {
+      const projectId = sid();
+      const file = findById(ws.files || [], fileId);
 
-        files: {
-          ...previous.files,
+      if (!file || !file.canEdit) {
+        return fail("You cannot modify this document.");
+      }
 
-          [id]: (previous.files[id] || []).filter(
-            (file) => file.id !== fileId
+      return run(
+        () =>
+          projectApi.updateFile(projectId, fileId, {
+            name: patch.name ?? file.name,
+            url: patch.url ?? file.url,
+            componentId:
+              patch.componentId ?? file.componentId,
+          }),
+        { projectId }
+      );
+    },
+
+    removeFile: (fileId) => {
+      const projectId = sid();
+      const file = findById(ws.files || [], fileId);
+
+      if (!file || !file.canDelete) {
+        return fail("You cannot remove this document.");
+      }
+
+      return run(
+        () => projectApi.deleteFile(projectId, fileId),
+        { projectId }
+      );
+    },
+
+    downloadFile: (fileId) => {
+      const projectId = sid();
+      const file = findById(ws.files || [], fileId);
+
+      if (!file || file.kind !== "file") {
+        return fail("This document cannot be downloaded.");
+      }
+
+      return run(
+        () =>
+          projectApi.downloadFile(
+            projectId,
+            fileId,
+            file.originalFilename || file.name
           ),
-        },
-      })),
+        { reload: false, projectId }
+      );
+    },
 
     /* ========================================
        NOTIFICATION ACTIONS

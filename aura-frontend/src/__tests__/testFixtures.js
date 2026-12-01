@@ -99,6 +99,7 @@ export function createTestFixtures() {
     history: [],
     notifications: [],
     submissions: [],
+    files: [],
 
     /*
      * Accounts available for membership tests.

@@ -1141,7 +1141,7 @@ describe("files and links", () => {
 
     await ui.type(
       screen.getByLabelText("URL"),
-      "docs.google.com/abc"
+      "https://docs.google.com/abc"
     );
 
     await ui.click(

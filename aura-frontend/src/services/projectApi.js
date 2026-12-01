@@ -40,6 +40,41 @@ const APPROVAL_FOR_STATUS = {
 // MEMBERS
 // ==========================================
 
+export const mapProjectFile = (file) => {
+  const bytes = Number(file.sizeBytes || 0);
+
+  const size =
+    file.sizeBytes == null
+      ? ""
+      : bytes >= 1024 * 1024
+        ? `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+        : bytes >= 1024
+          ? `${(bytes / 1024).toFixed(1)} KB`
+          : `${bytes} B`;
+
+  return {
+    ...file,
+    id: sid(file.id),
+    projectId: sid(file.projectId),
+    componentId: sid(file.componentId),
+    kind: String(file.kind || "").toLowerCase(),
+    name: file.name || "",
+    url: file.url || "",
+    originalFilename: file.originalFilename || "",
+    contentType: file.contentType || "",
+    sizeBytes: file.sizeBytes ?? null,
+    size,
+    addedById: sid(file.addedById),
+    addedBy: file.addedBy || "",
+    date: file.createdAt || null,
+    updatedAt: file.updatedAt || null,
+    canEdit: Boolean(file.canEdit),
+    canDelete: Boolean(file.canDelete),
+    source: "document",
+    isSubmission: false,
+  };
+};
+
 export const mapSubmission = (s) => ({
   ...s,
   id: sid(s.id),
@@ -467,6 +502,101 @@ const componentPayload = (body = {}) => {
 export const projectApi = {
 
   // ========================================
+  // PROJECT FILES AND LINKS
+  // ========================================
+
+  listFiles: (projectId) =>
+    data(
+      api.get(`${P(projectId)}/files`)
+    ).then((list) => list.map(mapProjectFile)),
+
+  getFile: (projectId, fileId) =>
+    data(
+      api.get(`${P(projectId)}/files/${fileId}`)
+    ).then(mapProjectFile),
+
+  addFileLink: (projectId, body) =>
+    data(
+      api.post(`${P(projectId)}/files`, {
+        kind: String(body.kind || "LINK").toUpperCase(),
+        name: String(body.name || "").trim(),
+        url: String(body.url || "").trim(),
+        componentId: toNumber(body.componentId),
+      })
+    ).then(mapProjectFile),
+
+  uploadFile: (projectId, body) => {
+    const form = new FormData();
+
+    form.append("file", body.file);
+
+    if (body.name?.trim()) {
+      form.append("name", body.name.trim());
+    }
+
+    if (body.componentId) {
+      form.append("componentId", String(body.componentId));
+    }
+
+    return data(
+      api.post(`${P(projectId)}/files/upload`, form, {
+        headers: {
+          "Content-Type": "multipart/form-data",
+        },
+      })
+    ).then(mapProjectFile);
+  },
+
+  updateFile: (projectId, fileId, body) =>
+    data(
+      api.put(`${P(projectId)}/files/${fileId}`, {
+        name: String(body.name || "").trim(),
+        url: body.url?.trim() || null,
+        componentId: toNumber(body.componentId),
+      })
+    ).then(mapProjectFile),
+
+  deleteFile: (projectId, fileId) =>
+    data(
+      api.delete(`${P(projectId)}/files/${fileId}`)
+    ),
+
+  downloadFile: async (projectId, fileId, filename) => {
+    const response = await api.get(
+      `${P(projectId)}/files/${fileId}/download`,
+      {
+        responseType: "blob",
+      }
+    );
+
+    const blob = response.data instanceof Blob
+      ? response.data
+      : new Blob([response.data], {
+          type: "application/octet-stream",
+        });
+
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+
+    anchor.href = url;
+    anchor.download = filename || "document";
+    document.body.appendChild(anchor);
+
+    try {
+      anchor.click();
+    } finally {
+      anchor.remove();
+
+      setTimeout(() => {
+        URL.revokeObjectURL(url);
+      }, 1000);
+    }
+
+    return true;
+  },
+
+
+  // ========================================
   // PROJECTS
   // ========================================
 
@@ -536,8 +666,11 @@ export const projectApi = {
       api.get(`${P(projectId)}/submissions`)
     ).then((list) => list.map(mapSubmission));
 
+    const files = await projectApi.listFiles(projectId);
+
     return {
       submissions,
+      files,
 
       components:
         components.map(mapComponent),
