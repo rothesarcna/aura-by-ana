@@ -1,4 +1,13 @@
 import {
+  getFeedbackTaskStats,
+  getLatestFeedback,
+  validateFeedbackEdit,
+  validateFeedbackStatus,
+  validateTaskCreation as validateLifecycleTaskCreation,
+  validateRevision,
+} from "../utils/feedbackLifecycle";
+
+import {
   api,
   csrfClient,
   clearCsrfToken,
@@ -336,6 +345,20 @@ export function installFakeServer({
   const feedbackDto = (f) => ({
     ...f,
 
+    ...(() => {
+      const stats = getFeedbackTaskStats(
+        f,
+        s.feedback,
+        activeProjectTasks(f.projectId)
+      );
+
+      return {
+        totalTaskCount: stats.totalTaskCount,
+        completedTaskCount: stats.completedTaskCount,
+        openTaskCount: stats.openTaskCount,
+      };
+    })(),
+
     componentName: s.components.find(
       (c) => c.id === f.componentId
     )?.name,
@@ -474,6 +497,10 @@ export function installFakeServer({
   }
 
   function validateTaskStatusChange(task, status) {
+    if (!["To Do", "In Progress", "Needs Clarification", "Done"].includes(status)) {
+      fail(400, "Invalid task status.");
+    }
+
     const component = findComponent(
       task.projectId,
       task.componentId
@@ -489,6 +516,64 @@ export function installFakeServer({
         "Reopen the approved section before reopening tasks."
       );
     }
+  }
+
+  function feedbackToReopen(task, status) {
+    if (status === "Done" || task.feedbackId == null) {
+      return null;
+    }
+
+    const linked = s.feedback.find(
+      (item) => sameId(item.id, task.feedbackId)
+    );
+
+    if (
+      !linked ||
+      !sameId(linked.projectId, task.projectId) ||
+      !sameId(linked.componentId, task.componentId)
+    ) {
+      fail(400, "The task has an invalid feedback relationship.");
+    }
+
+    const latest = getLatestFeedback(
+      linked,
+      s.feedback
+    );
+
+    const validation = validateFeedbackEdit({
+      feedback: latest,
+      feedbackAll: s.feedback,
+      components: s.components,
+      projectId: task.projectId,
+    });
+
+    if (validation) {
+      fail(400, validation);
+    }
+
+    return latest.status === "Resolved"
+      ? latest
+      : null;
+  }
+
+  function reopenLinkedFeedback(task, feedback) {
+    if (!feedback) return;
+
+    feedback.status = "Open";
+    feedback.resolvedAt = null;
+
+    log(
+      task.projectId,
+      "Status Change",
+      `Reopened feedback because linked task "${task.title}" requires further work.`,
+      {
+        componentId: task.componentId,
+        feedbackId: feedback.id,
+        taskId: task.id,
+        oldValue: "Resolved",
+        newValue: "Open",
+      }
+    );
   }
 
   function validateTaskArchive(task) {
@@ -510,6 +595,30 @@ export function installFakeServer({
     body,
     feedback = null
   ) {
+    if (body.feedbackId != null) {
+      if (feedback && !sameId(feedback.id, body.feedbackId)) {
+        fail(400, "Invalid task feedback relationship.");
+      }
+
+      if (!feedback) {
+        feedback = s.feedback.find(
+          (item) =>
+            sameId(item.id, body.feedbackId) &&
+            sameId(item.projectId, projectId)
+        );
+
+        if (!feedback) {
+          fail(404, "Feedback not found in this project.");
+        }
+      }
+    }
+
+    const status = body.status ?? "To Do";
+
+    if (!["To Do", "In Progress", "Needs Clarification", "Done"].includes(status)) {
+      fail(400, "Invalid task status.");
+    }
+
     const componentId =
       feedback?.componentId ??
       body.componentId ??
@@ -525,6 +634,25 @@ export function installFakeServer({
     );
 
     validateTaskCreation(component);
+
+    const lifecycleError = validateLifecycleTaskCreation({
+      projectId,
+      componentId: body.componentId ?? componentId,
+      feedbackId: feedback?.id,
+      components: s.components,
+      feedbackAll: s.feedback,
+    });
+
+    if (lifecycleError) {
+      fail(400, lifecycleError);
+    }
+
+    if (
+      body.feedbackId != null &&
+      !sameId(body.feedbackId, feedback?.id)
+    ) {
+      fail(400, "Invalid task feedback relationship.");
+    }
 
     const task = {
       id: id(),
@@ -543,7 +671,10 @@ export function installFakeServer({
 
       priority: body.priority || "Medium",
 
-      status: body.status || "To Do",
+      status,
+
+      completedAt:
+        status === "Done" ? now() : null,
 
       assigneeId: validateAssignee(
         projectId,
@@ -1344,6 +1475,22 @@ export function installFakeServer({
             body.componentId
           );
 
+          if (body.clarifiesFeedbackId != null) {
+            const original = s.feedback.find(
+              (item) =>
+                sameId(item.id, body.clarifiesFeedbackId) &&
+                sameId(item.projectId, pid) &&
+                sameId(item.componentId, component.id)
+            );
+
+            if (!original) {
+              fail(
+                400,
+                "The clarification must belong to feedback in the same section."
+              );
+            }
+          }
+
           const feedback = {
             id: id(),
             projectId: pid,
@@ -1418,6 +1565,26 @@ export function installFakeServer({
 
         const action = m[2];
 
+        const lifecycleContext = {
+          feedback,
+          feedbackAll: s.feedback,
+          components: s.components,
+          tasks: activeProjectTasks(pid),
+          projectId: pid,
+        };
+
+        if (
+          (action === "revise" && method === "post") ||
+          (action === "replies" && method === "post")
+        ) {
+          const validation =
+            validateFeedbackEdit(lifecycleContext);
+
+          if (validation) {
+            fail(400, validation);
+          }
+        }
+
         if (
           action === "revise" &&
           method === "post"
@@ -1431,14 +1598,26 @@ export function installFakeServer({
             );
           }
 
+          const content = String(
+            required(body.text, "New instructions")
+          ).trim();
+
+          if (!content) {
+            fail(400, "Enter the updated instructions.");
+          }
+
+          if (content === String(feedback.text || "").trim()) {
+            fail(
+              400,
+              "The new instructions must differ from the previous version."
+            );
+          }
+
           const next = {
             ...feedback,
             id: id(),
 
-            text: required(
-              body.text,
-              "New instructions"
-            ),
+            text: content,
 
             status: "Open",
 
@@ -1482,12 +1661,37 @@ export function installFakeServer({
           action === "status" &&
           method === "patch"
         ) {
-          feedback.status = body.status;
+          const validation = validateFeedbackStatus({
+            ...lifecycleContext,
+            status: body.status,
+          });
 
-          feedback.resolvedAt =
-            body.status === "Resolved"
-              ? now()
-              : null;
+          if (validation) {
+            fail(400, validation);
+          }
+
+          const previousStatus = feedback.status;
+
+          if (previousStatus !== body.status) {
+            feedback.status = body.status;
+
+            feedback.resolvedAt =
+              body.status === "Resolved"
+                ? now()
+                : null;
+
+            log(
+              pid,
+              "Feedback",
+              `Feedback status changed to ${feedback.status}`,
+              {
+                componentId: feedback.componentId,
+                feedbackId: feedback.id,
+                oldValue: previousStatus,
+                newValue: feedback.status,
+              }
+            );
+          }
 
           return ok(feedbackDto(feedback));
         }
@@ -1599,20 +1803,34 @@ export function installFakeServer({
             body.status
           );
 
-          task.status = body.status;
-
-          log(
-            pid,
-            "Task",
-            `Task "${task.title}" changed to ${task.status}`,
-            {
-              taskId: task.id,
-              componentId: task.componentId,
-              feedbackId: task.feedbackId,
-              oldValue: previousStatus,
-              newValue: task.status,
-            }
+          const latestFeedback = feedbackToReopen(
+            task,
+            body.status
           );
+
+          if (previousStatus !== body.status) {
+            task.status = body.status;
+
+            task.completedAt =
+              task.status === "Done"
+                ? now()
+                : null;
+
+            log(
+              pid,
+              "Status Change",
+              `Task "${task.title}" changed from ${previousStatus} to ${task.status}`,
+              {
+                taskId: task.id,
+                componentId: task.componentId,
+                feedbackId: task.feedbackId,
+                oldValue: previousStatus,
+                newValue: task.status,
+              }
+            );
+          }
+
+          reopenLinkedFeedback(task, latestFeedback);
 
           return ok(taskDto(task));
         }
@@ -1621,9 +1839,9 @@ export function installFakeServer({
           requireTaskUpdate(task);
           if (body.componentId != null && !sameId(body.componentId, task.componentId)) fail(400, "Task section cannot be changed.");
           if (body.feedbackId != null && !sameId(body.feedbackId, task.feedbackId)) fail(400, "Task feedback cannot be changed.");
-          validateTaskStatusChange(
-            task,
-            body.status ?? task.status
+          findComponent(
+            pid,
+            task.componentId
           );
 
           Object.assign(task, {
@@ -1636,8 +1854,6 @@ export function installFakeServer({
             priority:
               body.priority ?? task.priority,
 
-            status:
-              body.status ?? task.status,
 
             dueDate:
               body.dueDate === undefined
@@ -1662,6 +1878,17 @@ export function installFakeServer({
           validateTaskArchive(task);
 
           task.archived = true;
+
+          log(
+            pid,
+            "Task",
+            `Removed (archived) task "${task.title}"`,
+            {
+              componentId: task.componentId,
+              feedbackId: task.feedbackId,
+              taskId: task.id,
+            }
+          );
 
           return ok({
             message: "Task deleted successfully",
@@ -1692,26 +1919,61 @@ export function installFakeServer({
         rest === "/revisions" &&
         method === "post"
       ) {
-        const feedback = s.feedback.find(
-          (f) =>
-            sameId(f.id, body.feedbackId) &&
-            f.projectId === pid
+        const validation = validateRevision({
+          projectId: pid,
+          componentId: body.componentId,
+          feedbackId: body.feedbackId,
+          taskId: body.taskId,
+          feedbackAll: s.feedback,
+          tasks: s.tasks,
+          components: s.components,
+          summary: body.summary,
+        });
+
+        if (validation) {
+          fail(400, validation);
+        }
+
+        const task = body.taskId == null
+          ? null
+          : s.tasks.find(
+              (item) => sameId(item.id, body.taskId)
+            );
+
+        const feedbackId =
+          body.feedbackId ??
+          task?.feedbackId ??
+          null;
+
+        const feedback = feedbackId == null
+          ? null
+          : s.feedback.find(
+              (item) => sameId(item.id, feedbackId)
+            );
+
+        const componentId =
+          body.componentId ??
+          task?.componentId ??
+          feedback?.componentId;
+
+        const component = findComponent(
+          pid,
+          componentId
+        );
+
+        const summary = required(
+          body.summary,
+          "Revision summary"
         );
 
         const entry = log(
           pid,
           "Revision",
-          `Revision: ${required(
-            body.summary,
-            "Revision summary"
-          )}`,
+          `Revision on "${component.name}": ${summary}`,
           {
+            componentId: component.id,
             feedbackId: feedback?.id ?? null,
-
-            componentId:
-              feedback?.componentId ??
-              body.componentId ??
-              null,
+            taskId: task?.id ?? null,
           }
         );
 

@@ -1,3 +1,4 @@
+
 package com.csit321g1.ana.aura.service;
 
 import com.csit321g1.ana.aura.dto.FeedbackDtos.FeedbackDetailResponse;
@@ -8,46 +9,63 @@ import com.csit321g1.ana.aura.dto.FeedbackDtos.ReplyRequest;
 import com.csit321g1.ana.aura.dto.FeedbackDtos.ReplyResponse;
 import com.csit321g1.ana.aura.dto.FeedbackDtos.ReviseRequest;
 import com.csit321g1.ana.aura.dto.FeedbackDtos.VersionSummary;
+
 import com.csit321g1.ana.aura.dto.TaskDtos.TaskResponse;
+
 import com.csit321g1.ana.aura.exception.BadRequestException;
+
 import com.csit321g1.ana.aura.model.Feedback;
 import com.csit321g1.ana.aura.model.FeedbackReply;
 import com.csit321g1.ana.aura.model.FeedbackStatus;
 import com.csit321g1.ana.aura.model.FeedbackType;
 import com.csit321g1.ana.aura.model.HistoryType;
 import com.csit321g1.ana.aura.model.ProjectComponent;
-import com.csit321g1.ana.aura.model.TaskStatus;
+import com.csit321g1.ana.aura.model.RevisionTask;
+
 import com.csit321g1.ana.aura.repository.FeedbackReplyRepository;
 import com.csit321g1.ana.aura.repository.FeedbackRepository;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.Collections;
+
 import java.util.Comparator;
 import java.util.List;
-import java.util.Optional;
+import java.util.Objects;
+
 import java.util.stream.Collectors;
 
 @Service
 @Transactional
 public class FeedbackService {
 
+    // ==========================================
+    // DEPENDENCIES
+    // ==========================================
+
     private final FeedbackRepository feedbackRepo;
+
     private final FeedbackReplyRepository replies;
+
     private final AccessService access;
+
     private final SnapshotService snapshots;
+
     private final HistoryService history;
+
     private final NotificationService notifications;
 
-    public FeedbackService(FeedbackRepository feedbackRepo,
-                           FeedbackReplyRepository replies,
-                           AccessService access,
-                           SnapshotService snapshots,
-                           HistoryService history,
-                           NotificationService notifications) {
+    public FeedbackService(
+            FeedbackRepository feedbackRepo,
+            FeedbackReplyRepository replies,
+            AccessService access,
+            SnapshotService snapshots,
+            HistoryService history,
+            NotificationService notifications
+    ) {
+
         this.feedbackRepo = feedbackRepo;
         this.replies = replies;
         this.access = access;
@@ -56,222 +74,822 @@ public class FeedbackService {
         this.notifications = notifications;
     }
 
-    public FeedbackResponse create(Long userId, Long projectId, FeedbackRequest req) {
-        AccessService.ProjectAccess ctx = access.require(projectId, userId);
-        ProjectComponent component = access.component(projectId, req.componentId());
+    // ==========================================
+    // CREATE FEEDBACK
+    // ==========================================
 
-        FeedbackType type = req.type() == null ? FeedbackType.FEEDBACK : req.type();
+    public FeedbackResponse create(
+            Long userId,
+            Long projectId,
+            FeedbackRequest req
+    ) {
 
-        // a question about an earlier feedback record
+        AccessService.ProjectAccess ctx =
+                access.require(projectId, userId);
+
+        ProjectComponent component =
+                access.component(
+                        projectId,
+                        req.componentId()
+                );
+
+        if (component.isArchived()) {
+
+            throw new BadRequestException(
+                    "Feedback cannot be recorded "
+                    + "on an archived section."
+            );
+        }
+
+        String text = requireText(req.text());
+
+        FeedbackType type =
+                req.type() == null
+                        ? FeedbackType.FEEDBACK
+                        : req.type();
+
+        // Optional clarification relationship.
+
         Feedback target = null;
+
         if (req.clarifiesFeedbackId() != null) {
-            target = access.feedback(projectId, req.clarifiesFeedbackId());
-            if (!target.getComponent_id().getId().equals(component.getId())) {
-                throw new BadRequestException("The question must be about feedback on the same component.");
+
+            target = access.feedback(
+                    projectId,
+                    req.clarifiesFeedbackId()
+            );
+
+            FeedbackLifecycle.requireActiveSection(
+                    target
+            );
+
+            if (!Objects.equals(
+                    target.getComponent_id().getId(),
+                    component.getId()
+            )) {
+
+                throw new BadRequestException(
+                        "The question must be about "
+                        + "feedback on the same component."
+                );
             }
+
             type = FeedbackType.CLARIFICATION;
         }
 
+        // Determine the recorded feedback author.
+
         String givenBy = Text.clean(req.givenBy());
+
         if (givenBy == null) {
-            boolean adviser = "adviser".equalsIgnoreCase(ctx.user().getRole());
-            givenBy = (adviser || type == FeedbackType.CLARIFICATION)
-                    ? ctx.user().getFullName()
-                    : ctx.project().getAdviser();
+
+            boolean adviser =
+                    "adviser".equalsIgnoreCase(
+                            ctx.user().getRole()
+                    );
+
+            givenBy =
+                    adviser
+                    || type == FeedbackType.CLARIFICATION
+
+                            ? ctx.user().getFullName()
+
+                            : ctx.project().getAdviser();
         }
 
-        Feedback f = new Feedback();
-        f.setProject(ctx.project());
-        f.setComponent_id(component);
-        f.setType(type);
-        f.setText(req.text().trim());
-        f.setGivenBy(givenBy);
-        f.setReceivedOn(req.receivedOn() == null ? LocalDate.now() : req.receivedOn());
-        f.setStatus(FeedbackStatus.OPEN);
-        f.setVersionNumber(1);
-        f.setRecorded_by_id(ctx.user());
-        f.setClarifiesFeedback(target);
-        f = feedbackRepo.save(f);
+        Feedback feedback = new Feedback();
 
-        String label = type == FeedbackType.CLARIFICATION ? "Clarification question" : "Feedback";
-        history.entry(ctx.project(), ctx.user(), HistoryType.FEEDBACK,
-                        label + " recorded on \"" + component.getName() + "\": " + Text.snippet(f.getText(), 120))
+        feedback.setProject(ctx.project());
+
+        feedback.setComponent_id(component);
+
+        feedback.setType(type);
+
+        feedback.setText(text);
+
+        feedback.setGivenBy(givenBy);
+
+        feedback.setReceivedOn(
+                req.receivedOn() == null
+                        ? LocalDate.now()
+                        : req.receivedOn()
+        );
+
+        feedback.setStatus(FeedbackStatus.OPEN);
+
+        feedback.setVersionNumber(1);
+
+        feedback.setRecorded_by_id(ctx.user());
+
+        feedback.setClarifiesFeedback(target);
+
+        feedback = feedbackRepo.save(feedback);
+
+        String label =
+                type == FeedbackType.CLARIFICATION
+                        ? "Clarification question"
+                        : "Feedback";
+
+        history.entry(
+                    ctx.project(),
+                    ctx.user(),
+                    HistoryType.FEEDBACK,
+
+                    label
+                    + " recorded on \""
+                    + component.getName()
+                    + "\": "
+                    + Text.snippet(
+                            feedback.getText(),
+                            120
+                    )
+                )
+
                 .component(component)
-                .feedback(f)
+
+                .feedback(feedback)
+
                 .save();
 
-        notifications.notifyProject(ctx.project(), ctx.user(),
-                type == FeedbackType.CLARIFICATION ? "CLARIFICATION" : "NEW_FEEDBACK",
-                label + " on \"" + component.getName() + "\": " + Text.snippet(f.getText(), 80));
+        notifications.notifyProject(
+                ctx.project(),
+                ctx.user(),
 
-        return snapshots.load(ctx.project()).toFeedback(f);
+                type == FeedbackType.CLARIFICATION
+                        ? "CLARIFICATION"
+                        : "NEW_FEEDBACK",
+
+                label
+                + " on \""
+                + component.getName()
+                + "\": "
+                + Text.snippet(
+                        feedback.getText(),
+                        80
+                )
+        );
+
+        return snapshots
+                .load(ctx.project())
+                .toFeedback(feedback);
     }
 
-    /**
-     * Search and filter. All parameters are optional. Superseded versions are left out unless you
-     * ask for them with includeSuperseded=true or status=Superseded. Newest first.
-     */
+    // ==========================================
+    // LIST AND FILTER FEEDBACK
+    // ==========================================
+
     @Transactional(readOnly = true)
-    public List<FeedbackResponse> list(Long userId, Long projectId, Long componentId, String status, String type,
-                                       LocalDate from, LocalDate to, String q, boolean includeSuperseded) {
-        AccessService.ProjectAccess ctx = access.require(projectId, userId);
-        FeedbackStatus wantedStatus = Filters.parseEnum(FeedbackStatus.class, "status", status);
-        FeedbackType wantedType = Filters.parseEnum(FeedbackType.class, "type", type);
+    public List<FeedbackResponse> list(
+            Long userId,
+            Long projectId,
+            Long componentId,
+            String status,
+            String type,
+            LocalDate from,
+            LocalDate to,
+            String q,
+            boolean includeSuperseded
+    ) {
+
+        AccessService.ProjectAccess ctx =
+                access.require(projectId, userId);
+
+        FeedbackStatus wantedStatus =
+                Filters.parseEnum(
+                        FeedbackStatus.class,
+                        "status",
+                        status
+                );
+
+        FeedbackType wantedType =
+                Filters.parseEnum(
+                        FeedbackType.class,
+                        "type",
+                        type
+                );
+
         Filters.checkRange(from, to);
 
-        ProjectSnapshot snap = snapshots.load(ctx.project());
+        ProjectSnapshot snap =
+                snapshots.load(ctx.project());
+
         return snap.feedback().stream()
-                .filter(f -> componentId == null || f.getComponent_id().getId().equals(componentId))
-                .filter(f -> wantedStatus != null
-                        ? f.getStatus() == wantedStatus
-                        : includeSuperseded || f.getStatus() != FeedbackStatus.SUPERSEDED)
-                .filter(f -> wantedType == null || f.getType() == wantedType)
-                .filter(f -> Filters.inRange(f.getReceivedOn(), from, to))
-                .filter(f -> Filters.matches(q, f.getText(), f.getGivenBy()))
-                .sorted(Comparator.comparing(Feedback::getReceivedOn, Comparator.nullsLast(Comparator.<LocalDate>reverseOrder()))
-                        .thenComparing(Feedback::getId, Comparator.reverseOrder()))
+
+                .filter(feedback ->
+                        componentId == null
+                        || Objects.equals(
+                            feedback.getComponent_id().getId(),
+                            componentId
+                        )
+                )
+
+                .filter(feedback ->
+                        wantedStatus != null
+
+                            ? feedback.getStatus()
+                                == wantedStatus
+
+                            : includeSuperseded
+                                || feedback.getStatus()
+                                    != FeedbackStatus.SUPERSEDED
+                )
+
+                .filter(feedback ->
+                        wantedType == null
+                        || feedback.getType() == wantedType
+                )
+
+                .filter(feedback ->
+                        Filters.inRange(
+                            feedback.getReceivedOn(),
+                            from,
+                            to
+                        )
+                )
+
+                .filter(feedback ->
+                        Filters.matches(
+                            q,
+                            feedback.getText(),
+                            feedback.getGivenBy()
+                        )
+                )
+
+                .sorted(
+                        Comparator.comparing(
+                            Feedback::getReceivedOn,
+
+                            Comparator.nullsLast(
+                                Comparator
+                                    .<LocalDate>reverseOrder()
+                            )
+                        )
+
+                        .thenComparing(
+                            Feedback::getId,
+                            Comparator.reverseOrder()
+                        )
+                )
+
                 .map(snap::toFeedback)
+
                 .collect(Collectors.toList());
     }
 
-    /** One feedback record with its linked tasks, replies and the full version chain. */
+    // ==========================================
+    // FEEDBACK DETAILS
+    // ==========================================
+
     @Transactional(readOnly = true)
-    public FeedbackDetailResponse get(Long userId, Long projectId, Long feedbackId) {
-        AccessService.ProjectAccess ctx = access.require(projectId, userId);
-        Feedback f = access.feedback(projectId, feedbackId);
-        return detail(snapshots.load(ctx.project()), f);
+    public FeedbackDetailResponse get(
+            Long userId,
+            Long projectId,
+            Long feedbackId
+    ) {
+
+        AccessService.ProjectAccess ctx =
+                access.require(projectId, userId);
+
+        Feedback feedback =
+                access.feedback(
+                        projectId,
+                        feedbackId
+                );
+
+        ProjectSnapshot snap =
+                snapshots.load(ctx.project());
+
+        return detail(snap, feedback);
     }
 
-    /**
-     * The instructor changed their instructions. The old record is kept and marked Superseded, and a
-     * new Open record (version + 1) takes its place. Tasks already linked stay on the old version.
-     */
-    public FeedbackDetailResponse revise(Long userId, Long projectId, Long feedbackId, ReviseRequest req) {
-        AccessService.ProjectAccess ctx = access.require(projectId, userId);
-        Feedback old = access.feedback(projectId, feedbackId);
-        if (old.getStatus() == FeedbackStatus.SUPERSEDED) {
-            throw new BadRequestException("This feedback was already replaced by a newer version. Revise the latest version.");
+    // ==========================================
+    // CREATE NEW FEEDBACK VERSION
+    // ==========================================
+
+    public FeedbackDetailResponse revise(
+            Long userId,
+            Long projectId,
+            Long feedbackId,
+            ReviseRequest req
+    ) {
+
+        AccessService.ProjectAccess ctx =
+                access.require(projectId, userId);
+
+        Feedback old =
+                access.feedback(
+                        projectId,
+                        feedbackId
+                );
+
+        FeedbackLifecycle.requireEditable(old);
+
+        List<Feedback> existingChain =
+                versionChain(old);
+
+        Feedback latest =
+                existingChain.get(
+                        existingChain.size() - 1
+                );
+
+        if (!Objects.equals(
+                latest.getId(),
+                old.getId()
+        )) {
+
+            throw new BadRequestException(
+                    "This feedback was already replaced "
+                    + "by a newer version. "
+                    + "Revise the latest version."
+            );
         }
 
-        String givenBy = Text.clean(req.givenBy()) == null ? old.getGivenBy() : Text.clean(req.givenBy());
+        String revisedText =
+                requireText(req.text());
+
+        if (Objects.equals(
+                revisedText,
+                old.getText().trim()
+        )) {
+
+            throw new BadRequestException(
+                    "The new instructions must be "
+                    + "different from the current version."
+            );
+        }
+
+        String givenBy =
+                Text.clean(req.givenBy());
+
+        if (givenBy == null) {
+
+            givenBy = old.getGivenBy();
+        }
 
         Feedback next = new Feedback();
+
         next.setProject(old.getProject());
-        next.setComponent_id(old.getComponent_id());
+
+        next.setComponent_id(
+                old.getComponent_id()
+        );
+
         next.setType(old.getType());
-        next.setText(req.text().trim());
+
+        next.setText(revisedText);
+
         next.setGivenBy(givenBy);
-        next.setReceivedOn(req.receivedOn() == null ? LocalDate.now() : req.receivedOn());
+
+        next.setReceivedOn(
+                req.receivedOn() == null
+                        ? LocalDate.now()
+                        : req.receivedOn()
+        );
+
         next.setStatus(FeedbackStatus.OPEN);
-        next.setVersionNumber(old.getVersionNumber() + 1);
+
+        next.setVersionNumber(
+                old.getVersionNumber() + 1
+        );
+
         next.setPreviousFeedback(old);
+
         next.setRecorded_by_id(ctx.user());
+
+        // Preserve the original clarification link.
+
+        next.setClarifiesFeedback(
+                old.getClarifiesFeedback()
+        );
+
         next = feedbackRepo.save(next);
 
-        old.setStatus(FeedbackStatus.SUPERSEDED);
+        // Preserve the old instructions and tasks.
+
+        old.setStatus(
+                FeedbackStatus.SUPERSEDED
+        );
+
         feedbackRepo.save(old);
 
-        ProjectSnapshot snap = snapshots.load(ctx.project());
-        long openOnOld = snap.tasksOf(old.getId()).stream().filter(t -> t.getStatus() != TaskStatus.DONE).count();
-        String reason = Text.clean(req.reason());
-        String message = "Instructions changed on \"" + old.getComponent_id().getName() + "\" (version "
-                + old.getVersionNumber() + " \u2192 " + next.getVersionNumber() + ")"
-                + (reason == null ? "" : ": " + reason)
-                + (openOnOld == 0 ? "" : ". " + openOnOld + " unfinished task(s) are still linked to the previous version");
-        history.entry(ctx.project(), ctx.user(), HistoryType.FEEDBACK, message)
-                .component(old.getComponent_id())
+        ProjectSnapshot snap =
+                snapshots.load(ctx.project());
+
+        List<RevisionTask> linked =
+                FeedbackLifecycle.linkedTasks(
+                        next,
+                        versionChain(next),
+                        snap.tasks()
+                );
+
+        long unfinished =
+                FeedbackLifecycle.unfinishedCount(
+                        linked
+                );
+
+        String reason =
+                Text.clean(req.reason());
+
+        String message =
+                "Instructions changed on \""
+                + old.getComponent_id().getName()
+                + "\" (version "
+                + old.getVersionNumber()
+                + " \u2192 "
+                + next.getVersionNumber()
+                + ")"
+
+                + (
+                    reason == null
+                            ? ""
+                            : ": " + reason
+                )
+
+                + (
+                    unfinished == 0
+
+                        ? ""
+
+                        : ". "
+                            + unfinished
+                            + " unfinished task(s) remain "
+                            + "linked to earlier versions"
+                );
+
+        history.entry(
+                    ctx.project(),
+                    ctx.user(),
+                    HistoryType.FEEDBACK,
+                    message
+                )
+
+                .component(
+                        old.getComponent_id()
+                )
+
                 .feedback(next)
-                .values("v" + old.getVersionNumber(), "v" + next.getVersionNumber())
+
+                .values(
+                        "v" + old.getVersionNumber(),
+                        "v" + next.getVersionNumber()
+                )
+
                 .save();
 
         return detail(snap, next);
     }
 
-    /** Mark feedback Resolved or reopen it. Superseded versions cannot be changed. */
-    public FeedbackResponse setStatus(Long userId, Long projectId, Long feedbackId, FeedbackStatusRequest req) {
-        AccessService.ProjectAccess ctx = access.require(projectId, userId);
-        Feedback f = access.feedback(projectId, feedbackId);
+    // ==========================================
+    // RESOLVE OR REOPEN FEEDBACK
+    // ==========================================
 
-        if (req.status() == FeedbackStatus.SUPERSEDED) {
-            throw new BadRequestException("Superseded is set automatically when you revise feedback.");
+    public FeedbackResponse setStatus(
+            Long userId,
+            Long projectId,
+            Long feedbackId,
+            FeedbackStatusRequest req
+    ) {
+
+        AccessService.ProjectAccess ctx =
+                access.require(projectId, userId);
+
+        Feedback feedback =
+                access.feedback(
+                        projectId,
+                        feedbackId
+                );
+
+        FeedbackLifecycle.requireEditable(
+                feedback
+        );
+
+        FeedbackStatus requestedStatus =
+                req.status();
+
+        if (requestedStatus == null) {
+
+            throw new BadRequestException(
+                    "Feedback status is required."
+            );
         }
-        if (f.getStatus() == FeedbackStatus.SUPERSEDED) {
-            throw new BadRequestException("This version was replaced by a newer one and can no longer be changed.");
+
+        if (requestedStatus
+                == FeedbackStatus.SUPERSEDED) {
+
+            throw new BadRequestException(
+                    "Superseded is set automatically "
+                    + "when you revise feedback."
+            );
         }
 
-        FeedbackStatus before = f.getStatus();
-        if (before != req.status()) {
-            f.setStatus(req.status());
-            f.setResolvedAt(req.status() == FeedbackStatus.RESOLVED ? Instant.now() : null);
-            feedbackRepo.save(f);
-            history.entry(ctx.project(), ctx.user(), HistoryType.STATUS_CHANGE,
-                            (req.status() == FeedbackStatus.RESOLVED ? "Resolved" : "Reopened") + " feedback on \""
-                                    + f.getComponent_id().getName() + "\": " + Text.snippet(f.getText(), 100))
-                    .component(f.getComponent_id())
-                    .feedback(f)
-                    .values(before.getLabel(), req.status().getLabel())
-                    .save();
+        ProjectSnapshot snap =
+                snapshots.load(ctx.project());
+
+        List<Feedback> chain =
+                versionChain(feedback);
+
+        Feedback latest =
+                chain.get(chain.size() - 1);
+
+        if (!Objects.equals(
+                latest.getId(),
+                feedback.getId()
+        )) {
+
+            throw new BadRequestException(
+                    "Only the latest feedback version "
+                    + "can be changed."
+            );
         }
-        return snapshots.load(ctx.project()).toFeedback(f);
-    }
 
-    /** Adds a note, e.g. the instructor's answer to a clarification question. */
-    public ReplyResponse addReply(Long userId, Long projectId, Long feedbackId, ReplyRequest req) {
-        AccessService.ProjectAccess ctx = access.require(projectId, userId);
-        Feedback f = access.feedback(projectId, feedbackId);
+        // Resolution requires every active linked task
+        // across the entire version chain to be done.
 
-        FeedbackReply r = new FeedbackReply();
-        r.setFeedback(f);
-        r.setAuthor_id(ctx.user());
-        r.setAuthorName(ctx.user().getFullName());
-        r.setText(req.text().trim());
-        r = replies.save(r);
+        if (requestedStatus
+                == FeedbackStatus.RESOLVED) {
 
-        String what = f.getType() == FeedbackType.CLARIFICATION ? "clarification" : "feedback";
-        history.entry(ctx.project(), ctx.user(), HistoryType.FEEDBACK,
-                        "Added a note to " + what + " on \"" + f.getComponent_id().getName() + "\": " + Text.snippet(r.getText(), 100))
-                .component(f.getComponent_id())
-                .feedback(f)
+            List<RevisionTask> linked =
+                    FeedbackLifecycle.linkedTasks(
+                            feedback,
+                            chain,
+                            snap.tasks()
+                    );
+
+            FeedbackLifecycle.requireResolvable(
+                    feedback,
+                    linked
+            );
+        }
+
+        FeedbackStatus before =
+                feedback.getStatus();
+
+        if (before == requestedStatus) {
+
+            return snap.toFeedback(feedback);
+        }
+
+        feedback.setStatus(requestedStatus);
+
+        feedback.setResolvedAt(
+                requestedStatus
+                        == FeedbackStatus.RESOLVED
+
+                        ? Instant.now()
+
+                        : null
+        );
+
+        feedbackRepo.save(feedback);
+
+        String action =
+                requestedStatus
+                        == FeedbackStatus.RESOLVED
+
+                        ? "Resolved"
+
+                        : "Reopened";
+
+        history.entry(
+                    ctx.project(),
+                    ctx.user(),
+                    HistoryType.STATUS_CHANGE,
+
+                    action
+                    + " feedback on \""
+                    + feedback.getComponent_id().getName()
+                    + "\": "
+                    + Text.snippet(
+                            feedback.getText(),
+                            100
+                    )
+                )
+
+                .component(
+                        feedback.getComponent_id()
+                )
+
+                .feedback(feedback)
+
+                .values(
+                        before.getLabel(),
+                        requestedStatus.getLabel()
+                )
+
                 .save();
-        return toReply(r);
+
+        return snapshots
+                .load(ctx.project())
+                .toFeedback(feedback);
     }
 
-    // ---- helpers --------------------------------------------------------
+    // ==========================================
+    // ADD FEEDBACK OR CLARIFICATION REPLY
+    // ==========================================
 
-    private FeedbackDetailResponse detail(ProjectSnapshot snap, Feedback f) {
-        List<TaskResponse> tasks = snap.tasksOf(f.getId()).stream()
-                .map(snap::toTask)
-                .collect(Collectors.toList());
-        List<ReplyResponse> replyList = replies.findByFeedbackIdOrderByCreatedAtAscIdAsc(f.getId()).stream()
-                .map(this::toReply)
-                .collect(Collectors.toList());
-        return new FeedbackDetailResponse(snap.toFeedback(f), tasks, replyList, versionChain(f));
+    public ReplyResponse addReply(
+            Long userId,
+            Long projectId,
+            Long feedbackId,
+            ReplyRequest req
+    ) {
+
+        AccessService.ProjectAccess ctx =
+                access.require(projectId, userId);
+
+        Feedback feedback =
+                access.feedback(
+                        projectId,
+                        feedbackId
+                );
+
+        FeedbackLifecycle.requireEditable(
+                feedback
+        );
+
+        String text =
+                requireText(req.text());
+
+        FeedbackReply reply =
+                new FeedbackReply();
+
+        reply.setFeedback(feedback);
+
+        reply.setAuthor_id(ctx.user());
+
+        reply.setAuthorName(
+                ctx.user().getFullName()
+        );
+
+        reply.setText(text);
+
+        reply = replies.save(reply);
+
+        String what =
+                feedback.getType()
+                        == FeedbackType.CLARIFICATION
+
+                        ? "clarification"
+
+                        : "feedback";
+
+        history.entry(
+                    ctx.project(),
+                    ctx.user(),
+                    HistoryType.FEEDBACK,
+
+                    "Added a note to "
+                    + what
+                    + " on \""
+                    + feedback.getComponent_id().getName()
+                    + "\": "
+                    + Text.snippet(
+                            reply.getText(),
+                            100
+                    )
+                )
+
+                .component(
+                        feedback.getComponent_id()
+                )
+
+                .feedback(feedback)
+
+                .save();
+
+        return toReply(reply);
     }
 
-    /** Oldest version first. Walks back to the first version, then forward through newer ones. */
-    private List<VersionSummary> versionChain(Feedback current) {
-        Feedback first = current;
-        while (first.getPreviousFeedback() != null) {
-            first = first.getPreviousFeedback();
+    // ==========================================
+    // FEEDBACK DETAIL RESPONSE
+    // ==========================================
+
+    private FeedbackDetailResponse detail(
+            ProjectSnapshot snap,
+            Feedback feedback
+    ) {
+
+        List<Feedback> chain =
+                versionChain(feedback);
+
+        // Current feedback shows all active tasks
+        // across its version history.
+        //
+        // Historical feedback shows only its
+        // original directly linked tasks.
+
+        List<RevisionTask> linked =
+                feedback.getStatus()
+                        == FeedbackStatus.SUPERSEDED
+
+                        ? snap.tasksOf(feedback.getId())
+
+                        : FeedbackLifecycle.linkedTasks(
+                            feedback,
+                            chain,
+                            snap.tasks()
+                        );
+
+        List<TaskResponse> tasks =
+                linked.stream()
+
+                        .map(snap::toTask)
+
+                        .collect(Collectors.toList());
+
+        List<ReplyResponse> replyList =
+                replies
+                    .findByFeedbackIdOrderByCreatedAtAscIdAsc(
+                            feedback.getId()
+                    )
+
+                    .stream()
+
+                    .map(this::toReply)
+
+                    .collect(Collectors.toList());
+
+        List<VersionSummary> versions =
+                chain.stream()
+
+                        .map(item ->
+                                new VersionSummary(
+                                    item.getId(),
+                                    item.getVersionNumber(),
+                                    item.getStatus(),
+                                    item.getText(),
+                                    item.getGivenBy(),
+                                    item.getReceivedOn(),
+                                    item.getCreatedAt()
+                                )
+                        )
+
+                        .toList();
+
+        return new FeedbackDetailResponse(
+                snap.toFeedback(feedback),
+                tasks,
+                replyList,
+                versions
+        );
+    }
+
+    // ==========================================
+    // VERSION HISTORY
+    // ==========================================
+
+    private List<Feedback> versionChain(
+            Feedback feedback
+    ) {
+
+        return FeedbackLifecycle.versionChain(
+                feedback,
+
+                id -> feedbackRepo
+                        .findFirstByPreviousFeedbackId(id)
+                        .orElse(null)
+        );
+    }
+
+    // ==========================================
+    // REPLY MAPPING
+    // ==========================================
+
+    private ReplyResponse toReply(
+            FeedbackReply reply
+    ) {
+
+        return new ReplyResponse(
+                reply.getId(),
+                reply.getAuthorName(),
+                reply.getText(),
+                reply.getCreatedAt()
+        );
+    }
+
+    // ==========================================
+    // TEXT VALIDATION
+    // ==========================================
+
+    private String requireText(String value) {
+
+        String text =
+                Text.clean(value);
+
+        if (text == null || text.isBlank()) {
+
+            throw new BadRequestException(
+                    "Feedback or reply text is required."
+            );
         }
-        List<VersionSummary> chain = new ArrayList<>();
-        Feedback cursor = first;
-        while (cursor != null) {
-            chain.add(new VersionSummary(
-                    cursor.getId(),
-                    cursor.getVersionNumber(),
-                    cursor.getStatus(),
-                    cursor.getText(),
-                    cursor.getGivenBy(),
-                    cursor.getReceivedOn(),
-                    cursor.getCreatedAt()));
-            Optional<Feedback> newer = feedbackRepo.findFirstByPreviousFeedbackId(cursor.getId());
-            cursor = newer.orElse(null);
-        }
-        return Collections.unmodifiableList(chain);
-    }
 
-    private ReplyResponse toReply(FeedbackReply r) {
-        return new ReplyResponse(r.getId(), r.getAuthorName(), r.getText(), r.getCreatedAt());
+        if (text.length() > 5000) {
+
+            throw new BadRequestException(
+                    "Text cannot exceed 5000 characters."
+            );
+        }
+
+        return text;
     }
 }

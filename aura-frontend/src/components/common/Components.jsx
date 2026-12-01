@@ -912,6 +912,15 @@ export default function Components({ view }) {
           </Card>
 
           <Card title="Next actions">
+            {component.status === "Approved" && (
+              <p className="muted">
+                This section is approved. New tasks cannot
+                be added, completed tasks cannot be reopened,
+                and existing tasks cannot be archived.
+                Authorized members may complete remaining
+                unfinished tasks.
+              </p>
+            )}
             {connectedTasks.map((task) => (
               <div
                 key={task.id}
@@ -921,14 +930,12 @@ export default function Components({ view }) {
                   {task.title}
 
                   {task.feedbackId && (
-                    <small
-                      className="muted"
-                      style={{
-                        display: "block",
-                      }}
+                    <Link
+                      to={`/dashboard/feedback/details?id=${task.feedbackId}`}
+                      style={{ display: "block" }}
                     >
-                      Feedback-linked
-                    </small>
+                      View related feedback
+                    </Link>
                   )}
                 </span>
 

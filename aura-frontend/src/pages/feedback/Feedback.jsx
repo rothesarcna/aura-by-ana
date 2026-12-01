@@ -25,6 +25,14 @@ import {
   TASK_PRIORITIES,
 } from "../../utils/projectPermissions";
 
+import {
+  getFeedbackVersions,
+  getLinkedTasks,
+  validateFeedbackEdit,
+  validateFeedbackStatus,
+  validateTaskCreation,
+} from "../../utils/feedbackLifecycle";
+
 import { projectApi } from "../../services/projectApi";
 
 import ReactMarkdown from "react-markdown";
@@ -138,71 +146,18 @@ function FormError({ message }) {
 ========================================== */
 
 function versionsOf(feedback, all = []) {
-  if (!feedback) return [];
-
-  const byId = new Map(
-    [...all, feedback].map((item) => [
-      String(item.id),
-      item,
-    ])
-  );
-
-  let first = feedback;
-
-  const visited = new Set();
-
-  while (
-    first.previousFeedbackId &&
-    !visited.has(String(first.id))
-  ) {
-    visited.add(String(first.id));
-
-    const previous = byId.get(
-      String(first.previousFeedbackId)
-    );
-
-    if (!previous) break;
-
-    first = previous;
-  }
-
-  const chain = [];
-  const seen = new Set();
-
-  let current = first;
-
-  while (
-    current &&
-    !seen.has(String(current.id))
-  ) {
-    seen.add(String(current.id));
-    chain.push(current);
-
-    current = current.supersededById
-      ? byId.get(
-          String(current.supersededById)
-        )
-      : null;
-  }
-
-  return chain;
+  return getFeedbackVersions(feedback, all);
 }
 
-function linkedTasksOf(
-  feedback,
-  history,
-  tasks
-) {
-  const ids = new Set(
-    versionsOf(feedback, history).map(
-      (item) => String(item.id)
-    )
-  );
-
-  return tasks.filter(
-    (task) =>
-      task.feedbackId &&
-      ids.has(String(task.feedbackId))
+function linkedTasksOf(feedback, history, tasks) {
+  return getLinkedTasks(
+    feedback,
+    history,
+    tasks,
+    {
+      includeVersions:
+        feedback?.status !== "Superseded",
+    }
   );
 }
 
@@ -599,17 +554,36 @@ function NextActions({
     execute,
   } = useMutation();
 
-  const linkedIds = new Set(
-    chainIds.map(String)
+  const component = (data.components || []).find(
+    (item) => sameId(item.id, feedback.componentId)
   );
 
-  const tasks = (data.tasks || []).filter(
-    (task) =>
-      task.feedbackId &&
-      linkedIds.has(
-        String(task.feedbackId)
-      )
+  const approved =
+    component?.status === "Approved";
+
+  const tasks = linkedTasksOf(
+    feedback,
+    data.feedbackHistory || [],
+    data.tasks || []
   );
+
+  const creationError = validateTaskCreation({
+    projectId: data.project?.id,
+    componentId: feedback.componentId,
+    feedbackId: feedback.id,
+    components: data.components || [],
+    feedbackAll: data.feedbackHistory || [],
+  });
+
+  const canChangeStatus = (task) =>
+    permissions.canUpdateTask(task) &&
+    Boolean(component) &&
+    (!approved || task.status !== "Done");
+
+  const canArchive =
+    permissions.canDeleteTask &&
+    Boolean(component) &&
+    !approved;
 
   const completed = tasks.filter(
     (task) => task.status === "Done"
@@ -617,6 +591,7 @@ function NextActions({
 
   const canCreate =
     !readOnly &&
+    !creationError &&
     permissions.canCreateTask;
 
   const set = (key) => (event) => {
@@ -680,8 +655,8 @@ function NextActions({
     status
   ) => {
     if (
-      readOnly ||
-      !permissions.canUpdateTask(task) ||
+      !canChangeStatus(task) ||
+      (approved && status !== "Done") ||
       busyTask !== null
     ) {
       return;
@@ -703,8 +678,7 @@ function NextActions({
 
   const archiveTask = async (task) => {
     if (
-      readOnly ||
-      !permissions.canDeleteTask ||
+      !canArchive ||
       busyTask !== null
     ) {
       return;
@@ -747,8 +721,7 @@ function NextActions({
 
       {tasks.map((task) => {
         const canUpdate =
-          !readOnly &&
-          permissions.canUpdateTask(task);
+          canChangeStatus(task);
 
         return (
           <div
@@ -825,7 +798,12 @@ function NextActions({
                   )
                 }
               >
-                {TASK_STATUSES.map(
+                {TASK_STATUSES.filter(
+                  (status) =>
+                    !approved ||
+                    status === task.status ||
+                    status === "Done"
+                ).map(
                   (status) => (
                     <option
                       key={status}
@@ -842,8 +820,7 @@ function NextActions({
               />
             )}
 
-            {!readOnly &&
-              permissions.canDeleteTask && (
+            {canArchive && (
                 <button
                   type="button"
                   className="btn ghost small danger"
@@ -861,6 +838,14 @@ function NextActions({
           </div>
         );
       })}
+
+      {!canCreate &&
+        creationError &&
+        permissions.canCreateTask && (
+          <p className="muted">
+            {creationError}
+          </p>
+        )}
 
       {canCreate && (
         <form
@@ -1054,8 +1039,12 @@ function ChangesMade({
   );
 
   const canRecord =
-    !readOnly &&
-    permissions.canRecordRevision;
+    permissions.canRecordRevision &&
+    (data.components || []).some(
+      (component) =>
+        sameId(component.id, feedback.componentId) &&
+        !component.archived
+    );
 
   const save = async (event) => {
     event.preventDefault();
@@ -1977,9 +1966,30 @@ function FeedbackDetailsContent({
   const superseded =
     feedback.status === "Superseded";
 
+  const lifecycleContext = {
+    feedback,
+    feedbackAll: data.feedbackHistory || [],
+    components: data.components || [],
+    tasks: data.tasks || [],
+    projectId: data.project?.id,
+  };
+
+  const editError =
+    validateFeedbackEdit(lifecycleContext);
+
   const canEdit =
-    !superseded &&
+    !editError &&
     permissions.canRecordFeedback;
+
+  const nextStatus =
+    feedback.status === "Open"
+      ? "Resolved"
+      : "Open";
+
+  const statusError = validateFeedbackStatus({
+    ...lifecycleContext,
+    status: nextStatus,
+  });
 
   const replies =
     feedback.replies || [];
@@ -2042,30 +2052,9 @@ function FeedbackDetailsContent({
   const toggleStatus = async () => {
     if (!canEdit) return;
 
-    const nextStatus =
-      feedback.status === "Open"
-        ? "Resolved"
-        : "Open";
-
-    const tasks = linkedTasksOf(
-      feedback,
-      data.feedbackHistory || [],
-      data.tasks || []
-    );
-
-    const unfinished = tasks.filter(
-      (task) => task.status !== "Done"
-    ).length;
-
-    if (
-      nextStatus === "Resolved" &&
-      unfinished > 0
-    ) {
-      const confirmed = window.confirm(
-        `This feedback still has ${unfinished} unfinished action(s). Mark it as resolved anyway?`
-      );
-
-      if (!confirmed) return;
+    if (statusError) {
+      setError(statusError);
+      return;
     }
 
     await execute(() =>
@@ -2120,7 +2109,8 @@ function FeedbackDetailsContent({
           canEdit && (
             <button
               className="btn small"
-              disabled={saving}
+              disabled={saving || Boolean(statusError)}
+              title={statusError || undefined}
               onClick={toggleStatus}
             >
               {saving
@@ -2132,6 +2122,12 @@ function FeedbackDetailsContent({
           )
         }
       >
+        {canEdit && statusError && (
+          <p className="muted" role="status">
+            {statusError}
+          </p>
+        )}
+
         <div className="fb-top">
           <StatusBadge
             status={
@@ -2157,9 +2153,10 @@ function FeedbackDetailsContent({
 
         {superseded && (
           <div className="alert">
-            This is a historical feedback
-            version. It is preserved as a
-            read-only record.
+            This is a historical feedback version.
+            Its original instructions are preserved.
+            Authorized members may still update existing
+            tasks and record revision history.
 
             {" "}
 

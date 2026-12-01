@@ -17,6 +17,7 @@ import com.csit321g1.ana.aura.model.TaskPriority;
 import com.csit321g1.ana.aura.model.TaskStatus;
 import com.csit321g1.ana.aura.model.WorkStatus;
 
+import com.csit321g1.ana.aura.repository.FeedbackRepository;
 import com.csit321g1.ana.aura.repository.RevisionTaskRepository;
 
 import org.springframework.stereotype.Service;
@@ -35,6 +36,7 @@ import java.util.stream.Collectors;
 public class TaskService {
 
     private final RevisionTaskRepository tasks;
+    private final FeedbackRepository feedbackRepo;
     private final AccessService access;
     private final SnapshotService snapshots;
     private final HistoryService history;
@@ -42,12 +44,14 @@ public class TaskService {
 
     public TaskService(
             RevisionTaskRepository tasks,
+            FeedbackRepository feedbackRepo,
             AccessService access,
             SnapshotService snapshots,
             HistoryService history,
             NotificationService notifications
     ) {
         this.tasks = tasks;
+        this.feedbackRepo = feedbackRepo;
         this.access = access;
         this.snapshots = snapshots;
         this.history = history;
@@ -172,16 +176,29 @@ public class TaskService {
                                 feedbackId
                         );
 
-        // Preserve feedback version integrity.
-        if (feedback != null
-                && feedback.getStatus()
-                        == FeedbackStatus.SUPERSEDED) {
+        // Only current, open feedback accepts new tasks.
+        if (feedback != null) {
 
-            throw new BadRequestException(
-                    "That feedback was replaced "
-                    + "by a newer version. "
-                    + "Link the task to the latest version."
-            );
+            FeedbackLifecycle.requireOpen(feedback);
+
+            Feedback latest =
+                    FeedbackLifecycle.latestVersion(
+                            feedback,
+                            id -> feedbackRepo
+                                    .findFirstByPreviousFeedbackId(id)
+                                    .orElse(null)
+                    );
+
+            if (!Objects.equals(
+                    feedback.getId(),
+                    latest.getId()
+            )) {
+
+                throw new BadRequestException(
+                        "Link new tasks to the latest "
+                        + "open feedback version."
+                );
+            }
         }
 
         ProjectComponent component;
@@ -669,6 +686,13 @@ public class TaskService {
         TaskStatus before = task.getStatus();
         TaskStatus after = req.status();
 
+        if (after == null) {
+
+            throw new BadRequestException(
+                    "Task status is required."
+            );
+        }
+
         if (before != after) {
 
             // Prevent reopening tasks under
@@ -707,6 +731,13 @@ public class TaskService {
                     after.getLabel()
             )
             .save();
+        }
+
+        // Any unfinished linked task must not leave
+        // the latest feedback incorrectly resolved.
+        if (after != TaskStatus.DONE) {
+
+            reopenLinkedFeedback(ctx, task);
         }
 
         // Section progress, project progress,
@@ -761,6 +792,87 @@ public class TaskService {
 
         // Archived tasks are automatically excluded
         // from subsequent progress calculations.
+    }
+
+    // ==========================================
+    // FEEDBACK LIFECYCLE SYNCHRONIZATION
+    // ==========================================
+
+    private void reopenLinkedFeedback(
+            AccessService.ProjectAccess ctx,
+            RevisionTask task
+    ) {
+
+        Feedback linked = task.getFeedback_id();
+
+        // General tasks do not affect feedback status.
+        if (linked == null) {
+            return;
+        }
+
+        FeedbackLifecycle.requireActiveSection(linked);
+
+        if (linked.getProject() == null
+                || !Objects.equals(
+                        linked.getProject().getId(),
+                        ctx.project().getId()
+                )
+                || !Objects.equals(
+                        linked.getComponent_id().getId(),
+                        task.getComponent_id().getId()
+                )) {
+
+            throw new BadRequestException(
+                    "The task has an invalid "
+                    + "feedback relationship."
+            );
+        }
+
+        // Historical tasks remain linked to their
+        // original feedback. Only the latest version
+        // is eligible for reopening.
+
+        Feedback latest =
+                FeedbackLifecycle.latestVersion(
+                        linked,
+                        id -> feedbackRepo
+                                .findFirstByPreviousFeedbackId(id)
+                                .orElse(null)
+                );
+
+        if (latest == null) {
+            return;
+        }
+
+        FeedbackLifecycle.requireEditable(latest);
+
+        if (latest.getStatus()
+                != FeedbackStatus.RESOLVED) {
+
+            return;
+        }
+
+        latest.setStatus(FeedbackStatus.OPEN);
+        latest.setResolvedAt(null);
+
+        feedbackRepo.save(latest);
+
+        history.entry(
+                ctx.project(),
+                ctx.user(),
+                HistoryType.STATUS_CHANGE,
+                "Reopened feedback because linked task \""
+                        + task.getTitle()
+                        + "\" requires further work."
+        )
+        .component(task.getComponent_id())
+        .feedback(latest)
+        .task(task)
+        .values(
+                FeedbackStatus.RESOLVED.getLabel(),
+                FeedbackStatus.OPEN.getLabel()
+        )
+        .save();
     }
 
     // ==========================================

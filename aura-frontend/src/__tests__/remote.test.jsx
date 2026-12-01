@@ -504,7 +504,7 @@ describe("server-backed dashboard", () => {
 
     expect(
       await screen.findByText(
-        /Revision: Reorganized section 2.3 by theme/
+        /Revision on "[^"]+": Reorganized section 2\.3 by theme/
       )
     ).toBeInTheDocument();
 

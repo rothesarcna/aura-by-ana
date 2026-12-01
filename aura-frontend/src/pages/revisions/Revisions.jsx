@@ -744,8 +744,7 @@ function RevisionTask({
     task.status === "Done";
 
   const canUpdate =
-    revision.status !== "Approved" &&
-    permissions.canUpdateTask(task);
+    (revision.status !== "Approved" || !done) && permissions.canUpdateTask(task);
 
   const toggle = async () => {
     if (!canUpdate) return;
@@ -844,9 +843,7 @@ function RevisionTask({
                 display: "block",
               }}
             >
-              {revision.status === "Approved"
-                ? "Approved section"
-                : "Only the owner or assigned member can complete this task."}
+              {"Only the owner or assigned member can complete this task."}
             </small>
           )}
         </span>
@@ -1114,9 +1111,10 @@ function RevisionCard({ revision }) {
           className="alert"
           style={{ marginTop: 12 }}
         >
-          This section is approved.
-          Its revision tasks are displayed
-          here as historical records.
+          This section is approved. Completed tasks cannot
+          be reopened and new tasks cannot be added.
+          Authorized members may complete any remaining
+          unfinished tasks to repair legacy approval conflicts.
         </div>
       )}
 

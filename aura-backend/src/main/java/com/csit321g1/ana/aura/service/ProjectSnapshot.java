@@ -640,7 +640,18 @@ public class ProjectSnapshot {
     ) {
 
         List<RevisionTask> linked =
-                tasksOf(f.getId());
+                f.getStatus() == FeedbackStatus.SUPERSEDED
+
+                        ? tasksOf(f.getId())
+
+                        : FeedbackLifecycle.linkedTasks(
+                                f,
+                                FeedbackLifecycle.versionChain(
+                                        f,
+                                        supersededBy::get
+                                ),
+                                tasks
+                        );
 
         int open = (int) linked.stream()
                 .filter(t ->

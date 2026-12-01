@@ -179,6 +179,18 @@ export const mapFeedback = (f) => ({
 
   version: f.version || 1,
 
+  // Server-calculated feedback lifecycle statistics.
+  totalTaskCount: count(f.totalTaskCount),
+  openTaskCount: count(f.openTaskCount),
+
+  completedTaskCount: Math.max(
+    0,
+    count(f.totalTaskCount) - count(f.openTaskCount)
+  ),
+
+  resolvedAt: f.resolvedAt || null,
+  createdAt: f.createdAt || null,
+
   previousFeedbackId: sid(
     f.previousFeedbackId
   ),
@@ -265,6 +277,7 @@ const historyKind = (h) => {
   return "change";
 };
 
+
 export const mapHistory = (h) => ({
   id: sid(h.id),
 
@@ -284,11 +297,14 @@ export const mapHistory = (h) => ({
 
   feedbackId: sid(h.feedbackId),
 
+  taskId: sid(h.taskId),
+
   changes: {
     added: 0,
     removed: 0,
   },
 });
+
 
 // ==========================================
 // REVISION VIEWS

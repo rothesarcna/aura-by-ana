@@ -1,3 +1,4 @@
+import { validateTaskCreation } from "../../utils/feedbackLifecycle";
 
 import { useEffect, useState } from "react";
 import { useProject } from "../../context/ProjectContext";
@@ -683,15 +684,34 @@ function AddTask({ permissions }) {
     execute,
   } = useMutation();
 
-  const components = data.components || [];
+  const lifecycleContext = {
+    projectId: data.project?.id,
+    components: data.components || [],
+    feedbackAll: data.feedbackHistory || [],
+  };
 
-  const availableFeedback = (
-    data.feedback || []
-  ).filter(
+  const components = lifecycleContext.components.filter(
+    (component) =>
+      !validateTaskCreation({
+        ...lifecycleContext,
+        componentId: component.id,
+      })
+  );
+
+  const availableFeedback = (data.feedback || []).filter(
     (item) =>
       item.type === "feedback" &&
-      item.status === "Open" &&
-      item.componentId === form.componentId
+      String(item.componentId) === String(form.componentId) &&
+      !validateTaskCreation({
+        ...lifecycleContext,
+        componentId: form.componentId,
+        feedbackId: item.id,
+      })
+  );
+
+  const selectedComponent = components.find(
+    (component) =>
+      String(component.id) === String(form.componentId)
   );
 
   const assignee = permissions.isOwner
@@ -722,10 +742,14 @@ function AddTask({ permissions }) {
       );
     }
 
-    if (!form.componentId) {
-      return setError(
-        "Choose the project section for this task."
-      );
+    const validation = validateTaskCreation({
+      ...lifecycleContext,
+      componentId: form.componentId,
+      feedbackId: form.feedbackId,
+    });
+
+    if (validation) {
+      return setError(validation);
     }
 
     if (
@@ -739,7 +763,7 @@ function AddTask({ permissions }) {
     if (
       form.feedbackId &&
       !availableFeedback.some(
-        (item) => item.id === form.feedbackId
+        (item) => String(item.id) === String(form.feedbackId)
       )
     ) {
       return setError(
@@ -775,7 +799,7 @@ function AddTask({ permissions }) {
     >
       {components.length === 0 ? (
         <Empty
-          text="Create a project section before adding tasks."
+          text="No eligible sections. Create a section that is not approved."
         />
       ) : (
         <form
@@ -848,7 +872,7 @@ function AddTask({ permissions }) {
               value={form.feedbackId}
               onChange={set("feedbackId")}
               disabled={
-                busy || !form.componentId
+                busy || !selectedComponent
               }
             >
               <option value="">
@@ -933,8 +957,7 @@ function AddTask({ permissions }) {
 
           <button
             className="btn"
-            type="submit"
-            disabled={busy}
+            type="submit" disabled={busy || !selectedComponent}
           >
             {busy ? "Adding..." : "Add task"}
           </button>
@@ -949,11 +972,7 @@ function AddTask({ permissions }) {
 ========================================== */
 
 function TaskRow({ task, permissions }) {
-  const {
-    actions,
-    compName,
-    memberName,
-  } = useProject();
+  const { data, actions, compName, memberName } = useProject();
 
   const {
     busy,
@@ -961,8 +980,31 @@ function TaskRow({ task, permissions }) {
     execute,
   } = useMutation();
 
+  const component = (data.components || []).find(
+    (item) => String(item.id) === String(task.componentId)
+  );
+
+  const approved = component?.status === "Approved";
+
   const canUpdate =
+    Boolean(component) &&
     permissions.canUpdateTask(task);
+
+  const canUpdateStatus =
+    canUpdate &&
+    (!approved || task.status !== "Done");
+
+  const canArchive =
+    Boolean(component) &&
+    !approved &&
+    permissions.canDeleteTask;
+
+  const allowedStatuses = TASK_STATUSES.filter(
+    (status) =>
+      !approved ||
+      status === task.status ||
+      status === "Done"
+  );
 
   const canAssign =
     permissions.canAssignOthers;
@@ -980,13 +1022,21 @@ function TaskRow({ task, permissions }) {
       actions.updateTask(task.id, patch)
     );
 
-  const updateStatus = (status) =>
-    execute(() =>
+  const updateStatus = (status) => {
+    if (
+      !canUpdateStatus ||
+      !allowedStatuses.includes(status)
+    ) {
+      return;
+    }
+
+    return execute(() =>
       actions.setTaskStatus(task.id, status)
     );
+  };
 
   const remove = async () => {
-    if (!permissions.canDeleteTask) return;
+    if (!canArchive) return;
 
     if (
       !window.confirm(
@@ -1123,7 +1173,7 @@ function TaskRow({ task, permissions }) {
         </td>
 
         <td>
-          {canUpdate ? (
+          {canUpdateStatus ? (
             <select
               aria-label={`Status for ${task.title}`}
               value={task.status}
@@ -1132,7 +1182,7 @@ function TaskRow({ task, permissions }) {
                 updateStatus(event.target.value)
               }
             >
-              {TASK_STATUSES.map((status) => (
+              {allowedStatuses.map((status) => (
                 <option
                   key={status}
                   value={status}
@@ -1147,7 +1197,7 @@ function TaskRow({ task, permissions }) {
         </td>
 
         <td>
-          {permissions.canDeleteTask && (
+          {canArchive && (
             <button
               type="button"
               className="btn ghost small danger"

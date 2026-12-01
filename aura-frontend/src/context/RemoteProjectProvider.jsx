@@ -19,6 +19,15 @@ import {
   getProjectPermissions,
 } from "../utils/projectPermissions";
 
+import {
+  findById,
+  sameId,
+  validateFeedbackEdit,
+  validateFeedbackStatus,
+  validateTaskCreation,
+  validateRevision,
+} from "../utils/feedbackLifecycle";
+
 import { defaultSettings } from "../data/mockData";
 import { ProjectContext } from "./sharedProjectContext";
 
@@ -703,59 +712,214 @@ export function RemoteProjectProvider({ children }) {
       givenBy,
       text,
       clarifiesFeedbackId,
-    }) =>
-      run(() =>
-        projectApi.createFeedback(sid(), {
+    }) => {
+      if (!permissions.canRecordFeedback) {
+        return fail("Project access is required.");
+      }
+
+      const projectId = sid();
+
+      const component = findById(
+        ws.components,
+        componentId
+      );
+
+      if (
+        !component ||
+        component.archived ||
+        !sameId(component.projectId, projectId)
+      ) {
+        return fail("Select a valid project section.");
+      }
+
+      const content = String(text || "").trim();
+
+      if (!content) {
+        return fail("Enter the feedback or question.");
+      }
+
+      if (clarifiesFeedbackId) {
+        const original = findById(
+          ws.feedbackHistory,
+          clarifiesFeedbackId
+        );
+
+        if (
+          !original ||
+          !sameId(original.projectId, projectId) ||
+          !sameId(original.componentId, componentId)
+        ) {
+          return fail(
+            "The clarification must belong to feedback in the same section."
+          );
+        }
+      }
+
+      return run(() =>
+        projectApi.createFeedback(projectId, {
           componentId: toNumber(componentId),
           type,
-          text: text.trim(),
+          text: content,
           givenBy: givenBy?.trim() || null,
-
           clarifiesFeedbackId:
             toNumber(clarifiesFeedbackId),
         })
-      ),
+      );
+    },
 
-    reviseFeedback: (id, { text, reason }) =>
-      run(() =>
-        projectApi.reviseFeedback(sid(), id, {
-          text: text.trim(),
+    reviseFeedback: (id, { text, reason }) => {
+      if (!permissions.canRecordFeedback) {
+        return fail("Project access is required.");
+      }
+
+      const projectId = sid();
+
+      const feedback = findById(
+        ws.feedbackHistory,
+        id
+      );
+
+      const validation = validateFeedbackEdit({
+        feedback,
+        feedbackAll: ws.feedbackHistory,
+        components: ws.components,
+        projectId,
+      });
+
+      if (validation) {
+        return fail(validation);
+      }
+
+      const content = String(text || "").trim();
+
+      if (!content) {
+        return fail("Enter the updated instructions.");
+      }
+
+      if (
+        content === String(feedback.text || "").trim()
+      ) {
+        return fail(
+          "The new instructions must differ from the previous version."
+        );
+      }
+
+      return run(() =>
+        projectApi.reviseFeedback(projectId, id, {
+          text: content,
           reason: reason?.trim() || null,
         })
-      ),
+      );
+    },
 
-    addReply: (feedbackId, text) =>
-      run(() =>
+    addReply: (feedbackId, text) => {
+      if (!permissions.canRecordFeedback) {
+        return fail("Project access is required.");
+      }
+
+      const projectId = sid();
+
+      const feedback = findById(
+        ws.feedbackHistory,
+        feedbackId
+      );
+
+      const validation = validateFeedbackEdit({
+        feedback,
+        feedbackAll: ws.feedbackHistory,
+        components: ws.components,
+        projectId,
+      });
+
+      if (validation) {
+        return fail(validation);
+      }
+
+      const content = String(text || "").trim();
+
+      if (!content) {
+        return fail("Enter a reply.");
+      }
+
+      return run(() =>
         projectApi.addReply(
-          sid(),
+          projectId,
           feedbackId,
-          text
+          content
         )
-      ),
+      );
+    },
 
-    setFeedbackStatus: (id, status) =>
-      run(() =>
+    setFeedbackStatus: (id, status) => {
+      if (!permissions.canRecordFeedback) {
+        return fail("Project access is required.");
+      }
+
+      const projectId = sid();
+
+      const feedback = findById(
+        ws.feedbackHistory,
+        id
+      );
+
+      const validation = validateFeedbackStatus({
+        feedback,
+        feedbackAll: ws.feedbackHistory,
+        components: ws.components,
+        tasks: ws.tasks,
+        projectId,
+        status,
+      });
+
+      if (validation) {
+        return fail(validation);
+      }
+
+      return run(() =>
         projectApi.setFeedbackStatus(
-          sid(),
+          projectId,
           id,
           status
         )
-      ),
+      );
+    },
 
     recordRevision: ({
       feedbackId,
       taskId,
       componentId,
       summary,
-    }) =>
-      run(() =>
-        projectApi.recordRevision(sid(), {
+    }) => {
+      if (!permissions.canRecordRevision) {
+        return fail("Project access is required.");
+      }
+
+      const projectId = sid();
+
+      const validation = validateRevision({
+        projectId,
+        feedbackId,
+        taskId,
+        componentId,
+        feedbackAll: ws.feedbackHistory,
+        components: ws.components,
+        tasks: ws.tasks,
+        summary,
+      });
+
+      if (validation) {
+        return fail(validation);
+      }
+
+      return run(() =>
+        projectApi.recordRevision(projectId, {
           feedbackId: toNumber(feedbackId),
           taskId: toNumber(taskId),
           componentId: toNumber(componentId),
-          summary: summary.trim(),
+          summary: String(summary || "").trim(),
         })
-      ),
+      );
+    },
 
     /* ========================================
        REVISION ACTIONS
@@ -772,19 +936,42 @@ export function RemoteProjectProvider({ children }) {
 
       const projectId = sid();
 
-      return run(async () => {
-        const titles = tasks.length
-          ? tasks
-          : [title];
+      const validation = validateTaskCreation({
+        projectId,
+        componentId,
+        components: ws.components,
+        feedbackAll: ws.feedbackHistory,
+      });
 
+      if (validation) {
+        return fail(validation);
+      }
+
+      const titles = (
+        tasks.length ? tasks : [title]
+      )
+        .map((text) => String(text || "").trim())
+        .filter(Boolean);
+
+      if (!titles.length) {
+        return fail("Enter at least one task title.");
+      }
+
+      if (
+        !permissions.canAssignTaskTo(
+          permissions.defaultAssignee
+        )
+      ) {
+        return fail("No eligible task assignee.");
+      }
+
+      return run(async () => {
         for (const text of titles) {
-          if (String(text || "").trim()) {
-            await createTaskForComponent(
-              projectId,
-              componentId,
-              text
-            );
-          }
+          await createTaskForComponent(
+            projectId,
+            componentId,
+            text
+          );
         }
       }, { projectId });
     },
@@ -796,40 +983,58 @@ export function RemoteProjectProvider({ children }) {
 
       const projectId = sid();
 
+      const validation = validateTaskCreation({
+        projectId,
+        componentId: revisionId,
+        components: ws.components,
+        feedbackAll: ws.feedbackHistory,
+      });
+
+      if (validation) {
+        return fail(validation);
+      }
+
+      const title = String(text || "").trim();
+
+      if (!title) {
+        return fail("Enter a task title.");
+      }
+
+      if (
+        !permissions.canAssignTaskTo(
+          permissions.defaultAssignee
+        )
+      ) {
+        return fail("No eligible task assignee.");
+      }
+
       return run(
         () =>
           createTaskForComponent(
             projectId,
             revisionId,
-            text
+            title
           ),
         { projectId }
       );
     },
 
     toggleTask: (revisionId, taskId) => {
-      const task = ws.tasks.find(
-        (t) => t.id === taskId
-      );
+      const task = findById(ws.tasks, taskId);
 
-      if (!task) {
+      if (!task || task.archived) {
         return fail("Task not found.");
       }
 
-      if (!permissions.canUpdateTask(task)) {
+      if (!sameId(task.componentId, revisionId)) {
         return fail(
-          "You can only update tasks assigned to you."
+          "This task belongs to another project section."
         );
       }
 
-      return run(() =>
-        projectApi.setTaskStatus(
-          sid(),
-          taskId,
-          task.status === "Done"
-            ? "To Do"
-            : "Done"
-        )
+      return actions.setTaskStatus(
+        task.id,
+        task.status === "Done" ? "To Do" : "Done"
       );
     },
 
@@ -864,10 +1069,18 @@ export function RemoteProjectProvider({ children }) {
         return fail("Enter a task title.");
       }
 
-      if (!feedbackId && !componentId) {
-        return fail(
-          "Choose a component or feedback item for this task."
-        );
+      const projectId = sid();
+
+      const validation = validateTaskCreation({
+        projectId,
+        componentId,
+        feedbackId,
+        components: ws.components,
+        feedbackAll: ws.feedbackHistory,
+      });
+
+      if (validation) {
+        return fail(validation);
       }
 
       const assignedMember =
@@ -895,11 +1108,11 @@ export function RemoteProjectProvider({ children }) {
       return run(() =>
         feedbackId
           ? projectApi.createFeedbackTask(
-              sid(),
+              projectId,
               feedbackId,
               body
             )
-          : projectApi.createTask(sid(), {
+          : projectApi.createTask(projectId, {
               ...body,
               componentId: toNumber(componentId),
             })
@@ -991,11 +1204,14 @@ updateTask: (id, patch) => {
 
 
     setTaskStatus: (id, status) => {
-      const task = ws.tasks.find(
-        (t) => t.id === id
-      );
+      const projectId = sid();
+      const task = findById(ws.tasks, id);
 
-      if (!task) {
+      if (
+        !task ||
+        task.archived ||
+        !sameId(task.projectId, projectId)
+      ) {
         return fail("Task not found.");
       }
 
@@ -1005,12 +1221,39 @@ updateTask: (id, patch) => {
         );
       }
 
-      return run(() =>
-        projectApi.setTaskStatus(
-          sid(),
-          id,
-          status
-        )
+      const component = findById(
+        ws.components,
+        task.componentId
+      );
+
+      if (
+        !component ||
+        component.archived ||
+        !sameId(component.projectId, projectId)
+      ) {
+        return fail(
+          "The task's project section is unavailable."
+        );
+      }
+
+      if (
+        component.status === "Approved" &&
+        status !== task.status &&
+        status !== "Done"
+      ) {
+        return fail(
+          "Completed tasks cannot be reopened and unfinished tasks may only be completed in an approved section."
+        );
+      }
+
+      return run(
+        () =>
+          projectApi.setTaskStatus(
+            projectId,
+            task.id,
+            status
+          ),
+        { projectId }
       );
     },
 
@@ -1021,8 +1264,45 @@ updateTask: (id, patch) => {
         );
       }
 
-      return run(() =>
-        projectApi.deleteTask(sid(), id)
+      const projectId = sid();
+      const task = findById(ws.tasks, id);
+
+      if (
+        !task ||
+        task.archived ||
+        !sameId(task.projectId, projectId)
+      ) {
+        return fail("Task not found.");
+      }
+
+      const component = findById(
+        ws.components,
+        task.componentId
+      );
+
+      if (
+        !component ||
+        component.archived ||
+        !sameId(component.projectId, projectId)
+      ) {
+        return fail(
+          "The task's project section is unavailable."
+        );
+      }
+
+      if (component.status === "Approved") {
+        return fail(
+          "Tasks in approved sections cannot be archived."
+        );
+      }
+
+      return run(
+        () =>
+          projectApi.deleteTask(
+            projectId,
+            task.id
+          ),
+        { projectId }
       );
     },
 
