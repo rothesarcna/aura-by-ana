@@ -1,4 +1,3 @@
-
 export const ACADEMIC_ROLES = Object.freeze([
   "Team Leader",
   "Project Manager",
@@ -30,6 +29,11 @@ export const TASK_PRIORITIES = Object.freeze([
   "Urgent",
 ]);
 
+export const REVIEW_SOURCES = Object.freeze({
+  REGISTERED_ADVISER: "REGISTERED_ADVISER",
+  EXTERNAL_ADVISER: "EXTERNAL_ADVISER",
+});
+
 const sameId = (a, b) =>
   a !== null &&
   a !== undefined &&
@@ -38,6 +42,11 @@ const sameId = (a, b) =>
   b !== undefined &&
   b !== "" &&
   String(a) === String(b);
+
+const isAdviserRole = (role) =>
+  String(role || "")
+    .trim()
+    .toLowerCase() === "adviser";
 
 export function getProjectPermissions(
   user,
@@ -64,6 +73,115 @@ export function getProjectPermissions(
   const isMember = Boolean(currentMember);
 
   const canAccess = isOwner || isMember;
+
+  // ==========================================
+  // ACCOUNT-LEVEL ADVISER PERMISSIONS
+  // ==========================================
+
+  const isAdviser = isAdviserRole(user?.role);
+
+  const registeredAdvisers =
+    registeredMembers.filter((member) =>
+      isAdviserRole(member.accountRole)
+    );
+
+  const hasRegisteredAdviser =
+    registeredAdvisers.length > 0 ||
+    Boolean(currentMember && isAdviser);
+
+  const canReviewAsAdviser = Boolean(
+    canAccess &&
+    isMember &&
+    isAdviser &&
+    !isOwner
+  );
+
+  const canRecordExternalReview = Boolean(
+    canAccess &&
+    isOwner &&
+    !isAdviser &&
+    !hasRegisteredAdviser
+  );
+
+  const canReviewSubmission =
+    canReviewAsAdviser ||
+    canRecordExternalReview;
+
+  const reviewSource = canReviewAsAdviser
+    ? REVIEW_SOURCES.REGISTERED_ADVISER
+    : canRecordExternalReview
+      ? REVIEW_SOURCES.EXTERNAL_ADVISER
+      : null;
+
+  const canSubmitWork = Boolean(
+    canAccess && !isAdviser
+  );
+
+  const canSubmitComponent = (component) => {
+    if (
+      !canSubmitWork ||
+      !component ||
+      component.archived
+    ) {
+      return false;
+    }
+
+    if (component.status === "Pending") {
+      return true;
+    }
+
+    if (component.status === "For Revision") {
+      return Number(component.openTaskCount || 0) === 0;
+    }
+
+    return false;
+  };
+
+  const getAllowedReviewStatuses = (component) => {
+    if (
+      !canReviewSubmission ||
+      !component ||
+      component.archived
+    ) {
+      return [];
+    }
+
+    const status = component.status;
+
+    const unfinished =
+      Number(component.openTaskCount || 0);
+
+    const allowed = [];
+
+    if (
+      status === "Submitted" ||
+      status === "Resubmitted"
+    ) {
+      allowed.push("Under Review");
+      allowed.push("For Revision");
+
+      if (unfinished === 0) {
+        allowed.push("Approved");
+      }
+    }
+
+    if (status === "Under Review") {
+      allowed.push("For Revision");
+
+      if (unfinished === 0) {
+        allowed.push("Approved");
+      }
+    }
+
+    return allowed;
+  };
+
+  const canReviewComponent = (component) =>
+    getAllowedReviewStatuses(component).length > 0;
+
+  // ==========================================
+  // EXISTING TASK ASSIGNMENT PERMISSIONS
+  // ==========================================
 
   const assignableMembers = isOwner
     ? registeredMembers
@@ -107,14 +225,21 @@ export function getProjectPermissions(
       !sameId(member.userId, project?.ownerId)
     );
 
+  // ==========================================
+  // PERMISSION CONTRACT
+  // ==========================================
+
   return {
     isOwner,
     isMember,
+    isAdviser,
     canAccess,
     currentMember,
 
     registeredMembers,
     assignableMembers,
+    registeredAdvisers,
+    hasRegisteredAdviser,
 
     canManageProject: isOwner,
     canArchiveProject: isOwner,
@@ -132,6 +257,17 @@ export function getProjectPermissions(
     canCreateTask: canAccess,
     canDeleteTask: isOwner,
     canAssignOthers: isOwner,
+
+    canSubmitWork,
+    canSubmitComponent,
+
+    canReviewAsAdviser,
+    canRecordExternalReview,
+    canReviewSubmission,
+    canReviewComponent,
+
+    reviewSource,
+    getAllowedReviewStatuses,
 
     defaultAssignee: isOwner
       ? ""

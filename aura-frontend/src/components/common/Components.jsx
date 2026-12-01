@@ -13,6 +13,7 @@ import {
 } from "../../utils/projectPermissions";
 
 import ComponentForm from "./ComponentForm";
+import SubmissionPanel from "./SubmissionPanel";
 
 import {
   Card,
@@ -702,6 +703,8 @@ export default function Components({ view }) {
           </label>
         </div>
 
+        <SubmissionPanel component={component} />
+
         {/* COMPONENT INFORMATION */}
 
         <Card title={component.name}>
@@ -1030,173 +1033,66 @@ export default function Components({ view }) {
   }
 
   /* ========================================
-     VIEW: ADVISER APPROVAL
-
-     Official adviser authorization remains
-     enforced by the backend.
-
-     Academic roles are descriptive and
-     must not grant system permissions.
-
-     Complete adviser integration is
-     scheduled for FIX-007.
+     VIEW: SUBMISSIONS AND ADVISER APPROVAL
   ======================================== */
 
   return (
     <>
       {errorMessage}
 
-      <Card>
+      <Card title="Submissions & Adviser Approval">
         <p className="muted">
-          Request adviser approval and track
-          the review decision. Approval
-          permissions are validated by the
-          server.
+          Submit academic work, track submission versions,
+          and record authorized adviser decisions.
         </p>
 
         {components.length === 0 ? (
-          <Empty
-            text="No components to approve."
-          />
+          <Empty text="No project sections available." />
         ) : (
-          <div
-            style={{
-              overflowX: "auto",
-            }}
-          >
+          <div style={{ overflowX: "auto" }}>
             <table className="table">
               <thead>
                 <tr>
-                  <th>Component</th>
-                  <th>Adviser</th>
-                  <th>Approval</th>
-                  <th />
+                  <th>Section</th>
+                  <th>Status</th>
+                  <th>Unfinished tasks</th>
+                  <th>Action</th>
                 </tr>
               </thead>
 
               <tbody>
-                {components.map(
-                  (component) => {
-                    const approval =
-                      component.approval ||
-                      "Not Requested";
+                {components.map((component) => (
+                  <tr key={component.id}>
+                    <td>
+                      <strong>{component.name}</strong>
+                    </td>
 
-                    const canRequest =
-                      permissions.canAccess &&
-                      (
-                        approval ===
-                          "Not Requested" ||
-                        approval === "Rejected"
-                      );
+                    <td>
+                      <StatusBadge
+                        status={component.status}
+                      />
+                    </td>
 
-                    const canRecordDecision =
-                      permissions.canAccess &&
-                      approval === "Pending";
+                    <td>
+                      {safeCount(component.openTaskCount)}
+                    </td>
 
-                    const isBusy = sameId(
-                      busyId,
-                      component.id
-                    );
-
-                    return (
-                      <tr key={component.id}>
-                        <td>
-                          <Link
-                            to={`/dashboard/components/details?id=${component.id}`}
-                          >
-                            {component.name}
-                          </Link>
-                        </td>
-
-                        <td>
-                          {project.adviser ||
-                            project.professor ||
-                            "Not specified"}
-                        </td>
-
-                        <td>
-                          <StatusBadge
-                            status={approval}
-                          />
-                        </td>
-
-                        <td>
-                          {canRequest && (
-                            <button
-                              type="button"
-                              className="btn small"
-                              disabled={
-                                busyId !== null
-                              }
-                              onClick={() =>
-                                execute(
-                                  component.id,
-                                  () =>
-                                    actions.requestApproval(
-                                      component.id
-                                    )
-                                )
-                              }
-                            >
-                              {isBusy
-                                ? "Saving..."
-                                : "Request approval"}
-                            </button>
-                          )}
-
-                          {canRecordDecision && (
-                            <span
-                              className="btn-row"
-                              style={{
-                                margin: 0,
-                              }}
-                            >
-                              <button
-                                type="button"
-                                className="btn small"
-                                disabled={
-                                  busyId !== null
-                                }
-                                onClick={() =>
-                                  execute(
-                                    component.id,
-                                    () =>
-                                      actions.setApproval(
-                                        component.id,
-                                        "Approved"
-                                      )
-                                  )
-                                }
-                              >
-                                Mark approved
-                              </button>
-
-                              <button
-                                type="button"
-                                className="btn ghost small danger"
-                                disabled={
-                                  busyId !== null
-                                }
-                                onClick={() =>
-                                  execute(
-                                    component.id,
-                                    () =>
-                                      actions.setApproval(
-                                        component.id,
-                                        "Rejected"
-                                      )
-                                  )
-                                }
-                              >
-                                Mark rejected
-                              </button>
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  }
-                )}
+                    <td>
+                      <Link
+                        className="btn ghost small"
+                        to={`/dashboard/components/details?id=${component.id}`}
+                      >
+                        {permissions.canSubmitComponent(component)
+                          ? component.status === "For Revision"
+                            ? "Resubmit work"
+                            : "Submit work"
+                          : permissions.canReviewComponent(component)
+                            ? "Review submission"
+                            : "View submission"}
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>

@@ -92,7 +92,11 @@ class ProjectWorkflowApiTests {
         String comp = json(post("/api/projects/" + p + "/components"), ana,
                 "{\"name\":\"Chapter 2\",\"type\":\"Chapter\",\"dueDate\":\"" + today.plusDays(5) + "\"}", 201);
         long c = id(comp);
-        json(patch("/api/projects/" + p + "/components/" + c + "/status"), ana, "{\"status\":\"Under Review\"}", 200);
+        json(post("/api/projects/" + p + "/components/" + c + "/submissions"), ana,
+                "{\"reference\":\"https://example.com/chapter-2\",\"notes\":\"Initial submission\"}", 201);
+
+        json(patch("/api/projects/" + p + "/components/" + c + "/status"), ana,
+                "{\"status\":\"Under Review\",\"note\":\"External adviser started reviewing Chapter 2.\"}", 200);
 
         // Requirements 2 and 3: feedback, linked task assigned to a member
         long f = id(json(post("/api/projects/" + p + "/feedback"), ana,

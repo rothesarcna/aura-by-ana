@@ -14,6 +14,7 @@ const data = (promise) =>
 
 const count = (value) => {
   const n = Number(value);
+
   return Number.isFinite(n)
     ? Math.max(0, Math.trunc(n))
     : 0;
@@ -39,12 +40,32 @@ const APPROVAL_FOR_STATUS = {
 // MEMBERS
 // ==========================================
 
+export const mapSubmission = (s) => ({
+  ...s,
+  id: sid(s.id),
+  componentId: sid(s.componentId),
+  version: count(s.version),
+  reference: s.reference || "",
+  notes: s.notes || "",
+  status: s.status || "Pending",
+  submittedBy: s.submittedBy || "",
+  submittedById: sid(s.submittedById),
+  submittedAt: s.submittedAt || null,
+  reviewedById: sid(s.reviewedById),
+  reviewedBy: s.reviewedBy || "",
+  reviewerName: s.reviewerName || "",
+  reviewSource: s.reviewSource || "",
+  reviewNotes: s.reviewNotes || "",
+  reviewedAt: s.reviewedAt || null,
+});
+
 export const mapMember = (m) => ({
   id: sid(m.id),
   name: m.name || "",
   role: m.role || "Member",
   email: m.email || "",
   userId: sid(m.userId),
+  accountRole: m.accountRole || "",
 
   registered: Boolean(m.registered),
   active: m.active !== false,
@@ -277,34 +298,51 @@ const historyKind = (h) => {
   return "change";
 };
 
-
 export const mapHistory = (h) => ({
   id: sid(h.id),
 
+  // Retained for compatibility with existing views.
   hash: Number(h.id)
     .toString(16)
     .padStart(7, "0"),
 
+  // Existing frontend event category.
   type: historyKind(h),
+
+  // Original backend event type.
+  eventType: h.type,
 
   message: h.message,
 
+  // Actual recorded actor.
   author: h.actorName || "System",
+
+  actorId: sid(h.actorId),
 
   date: h.createdAt,
 
+  // Preserve academic section relationship.
   componentId: sid(h.componentId),
 
+  componentName: h.componentName || "",
+
+  // Preserve original feedback relationship.
   feedbackId: sid(h.feedbackId),
 
+  // Preserve original revision task relationship.
   taskId: sid(h.taskId),
 
+  // Preserve historical status transitions.
+  oldValue: h.oldValue ?? null,
+
+  newValue: h.newValue ?? null,
+
+  // Retained for compatibility with existing views.
   changes: {
     added: 0,
     removed: 0,
   },
 });
-
 
 // ==========================================
 // REVISION VIEWS
@@ -496,31 +534,7 @@ export const projectApi = {
 
     const submissions = await data(
       api.get(`${P(projectId)}/submissions`)
-    )
-      .then((list) =>
-        list.map((x) => ({
-          id: `sub-${x.id}`,
-
-          kind: isUrl(x.reference)
-            ? "link"
-            : "file",
-
-          name: x.notes || x.reference,
-
-          url: isUrl(x.reference)
-            ? x.reference
-            : "",
-
-          size: `v${x.version}`,
-
-          addedBy: x.submittedBy,
-
-          date: x.submittedAt,
-
-          componentId: sid(x.componentId),
-        }))
-      )
-      .catch(() => []);
+    ).then((list) => list.map(mapSubmission));
 
     return {
       submissions,
@@ -779,7 +793,7 @@ export const projectApi = {
         `${P(projectId)}/components/${componentId}/submissions`,
         body
       )
-    ),
+    ).then(mapSubmission),
 
   // ========================================
   // NOTIFICATIONS

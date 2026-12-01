@@ -339,7 +339,8 @@ class ProjectProgressApiTests {
                 ),
                 """
                 {
-                    "status": "%s"
+                    "status": "%s",
+                    "note": "External adviser decision recorded for integration testing."
                 }
                 """.formatted(componentStatus),
                 expectedStatus
@@ -530,6 +531,8 @@ class ProjectProgressApiTests {
 
         long component =
                 createComponent("Chapter 1");
+
+        submit(component, 201);
 
         changeComponentStatus(
                 component,
@@ -942,6 +945,8 @@ class ProjectProgressApiTests {
 
         createTask(component, "To Do");
 
+        submit(component, 201);
+
         changeComponentStatus(
                 component,
                 "Under Review",
@@ -980,6 +985,8 @@ class ProjectProgressApiTests {
 
         forceLegacyProgress(component, 17);
 
+        submit(component, 201);
+
         changeComponentStatus(
                 component,
                 "Approved",
@@ -1015,6 +1022,8 @@ class ProjectProgressApiTests {
         long component =
                 createComponent("Chapter 1");
 
+        submit(component, 201);
+
         changeComponentStatus(
                 component,
                 "Approved",
@@ -1044,6 +1053,8 @@ class ProjectProgressApiTests {
         long task =
                 createTask(component, "Done");
 
+        submit(component, 201);
+
         changeComponentStatus(
                 component,
                 "Approved",
@@ -1072,6 +1083,8 @@ class ProjectProgressApiTests {
 
         long task =
                 createTask(component, "Done");
+
+        submit(component, 201);
 
         changeComponentStatus(
                 component,

@@ -579,67 +579,64 @@ describe("project components", () => {
       "/dashboard/components/approval"
     );
 
-    const componentName =
-      "Chapter 2: Review of Related Literature";
-
-    const getComponent = () =>
-      server.components.find(
-        (component) =>
-          component.projectId === TEST_PROJECT_ID &&
-          component.name === componentName
-      );
-
-    const getTasks = () =>
-      server.tasks.filter(
-        (task) =>
-          String(task.projectId) === String(TEST_PROJECT_ID) &&
-          String(task.componentId) === String(getComponent().id) &&
-          !task.archived
-      );
-
-    const component = await screen.findByText(
-      componentName
+    const component = server.components.find(
+      item =>
+        item.projectId === TEST_PROJECT_ID &&
+        item.name === "Chapter 2: Review of Related Literature"
     );
 
-    expect(getComponent().status).toBe("For Revision");
+    expect(component).toBeDefined();
+
+    const tasks = server.tasks.filter(
+      task =>
+        String(task.projectId) === String(TEST_PROJECT_ID) &&
+        String(task.componentId) === String(component.id) &&
+        !task.archived
+    );
+
+    expect(tasks.some(task => task.status !== "Done")).toBe(true);
+
+    // Arrange a formally submitted section with unfinished tasks.
+    component.status = "Submitted";
+
+    const submission = server.submissions
+      .filter(item =>
+        String(item.componentId) === String(component.id)
+      )
+      .sort((a, b) => b.version - a.version)[0];
+
+    expect(submission).toBeDefined();
+    submission.status = "Submitted";
+
+    reopen(`/dashboard/components/details?id=${component.id}`);
+
+    const decision = await screen.findByLabelText("Review decision");
 
     expect(
-      getTasks().some(
-        (task) => task.status !== "Done"
-      )
-    ).toBe(true);
-
-    const row = component.closest("tr");
-
-    await ui.click(
-      within(row).getByRole("button", {
-        name: "Request approval",
+      within(decision).queryByRole("option", {
+        name: "Approved",
       })
-    );
-
-    await waitFor(() => {
-      expect(getComponent().status).toBe("Submitted");
-    });
-
-    const updatedComponent = await screen.findByText(
-      componentName
-    );
-
-    const updatedRow = updatedComponent.closest("tr");
-
-    await ui.click(
-      await within(updatedRow).findByRole("button", {
-        name: "Mark approved",
-      })
-    );
+    ).not.toBeInTheDocument();
 
     expect(
       await screen.findByText(
-        /Complete all unfinished tasks before changing the section status/i
+        /Approval becomes available after all unfinished tasks are completed/i
       )
     ).toBeInTheDocument();
 
-    expect(getComponent().status).toBe("Submitted");
+    const { projectApi } = await import("../services/projectApi");
+
+    await expect(
+      projectApi.setComponentStatus(
+        TEST_PROJECT_ID,
+        component.id,
+        "Approved",
+        "Test approval"
+      )
+    ).rejects.toThrow();
+
+    expect(component.status).toBe("Submitted");
+    expect(submission.status).toBe("Submitted");
   });
 
   it("records the adviser decision after all tasks are complete", async () => {
@@ -649,95 +646,126 @@ describe("project components", () => {
       "/dashboard/components/approval"
     );
 
-    const componentName =
-      "Chapter 2: Review of Related Literature";
-
-    const getComponent = () =>
-      server.components.find(
-        (component) =>
-          component.projectId === TEST_PROJECT_ID &&
-          component.name === componentName
-      );
-
-    const component = await screen.findByText(
-      componentName
+    const component = server.components.find(
+      item =>
+        item.projectId === TEST_PROJECT_ID &&
+        item.name === "Chapter 2: Review of Related Literature"
     );
 
+    expect(component).toBeDefined();
+    expect(component.status).toBe("For Revision");
+
     const tasks = server.tasks.filter(
-      (task) =>
+      task =>
         String(task.projectId) === String(TEST_PROJECT_ID) &&
-        String(task.componentId) === String(getComponent().id) &&
+        String(task.componentId) === String(component.id) &&
         !task.archived
     );
 
     expect(tasks.length).toBeGreaterThan(0);
 
-    // Arrange a section with completed revision tasks.
-    tasks.forEach((task) => {
+    tasks.forEach(task => {
       task.status = "Done";
       task.completedAt = new Date().toISOString();
     });
 
-    // Deliberately retain an outdated stored percentage.
-    // Approval must not depend on this legacy field.
-    getComponent().progress = 17;
+    // Preserve the legacy stored progress regression check.
+    component.progress = 17;
 
-    const row = component.closest("tr");
+    const getVersions = () =>
+      server.submissions
+        .filter(item =>
+          String(item.componentId) === String(component.id)
+        )
+        .sort((a, b) => a.version - b.version);
 
-    expect(getComponent().status).toBe("For Revision");
+    const previousCount = getVersions().length;
+    const previousVersion = getVersions().at(-1);
 
-    expect(
-      within(row).queryByRole("button", {
-        name: "Mark approved",
-      })
-    ).not.toBeInTheDocument();
+    expect(previousVersion.status).toBe("For Revision");
+
+    reopen(`/dashboard/components/details?id=${component.id}`);
+
+    await ui.type(
+      await screen.findByLabelText(
+        "Submission reference or document link"
+      ),
+      "https://example.com/revised-chapter"
+    );
+
+    await ui.type(
+      screen.getByLabelText("Submission notes"),
+      "Completed all required revisions."
+    );
 
     await ui.click(
-      within(row).getByRole("button", {
-        name: "Request approval",
+      screen.getByRole("button", {
+        name: "Resubmit Work",
       })
     );
 
     await waitFor(() => {
-      expect(getComponent().status).toBe("Submitted");
+      expect(component.status).toBe("Resubmitted");
+      expect(getVersions()).toHaveLength(previousCount + 1);
     });
 
-    const updatedComponent = await screen.findByText(
-      componentName
+    expect(previousVersion.status).toBe("For Revision");
+
+    const latest = getVersions().at(-1);
+
+    expect(latest.version).toBe(previousVersion.version + 1);
+    expect(latest.reference).toBe(
+      "https://example.com/revised-chapter"
     );
 
-    const updatedRow = updatedComponent.closest("tr");
-
-    await ui.click(
-      await within(updatedRow).findByRole("button", {
-        name: "Mark approved",
-      })
-    );
-
-    await waitFor(() => {
-      expect(getComponent().status).toBe("Approved");
-    });
-
-    // Legacy progress must not be overwritten.
-    expect(getComponent().progress).toBe(17);
-
-    // Verify the calculated response, not the stored field.
-    const { projectApi } = await import(
-      "../services/projectApi"
-    );
-
-    const result = await projectApi.setComponentStatus(
-      TEST_PROJECT_ID,
-      getComponent().id,
+    await ui.selectOptions(
+      await screen.findByLabelText("Review decision"),
       "Approved"
     );
 
-    expect(result.status).toBe("Approved");
+    await ui.type(
+      screen.getByLabelText("Review notes"),
+      "External adviser confirmed all revisions."
+    );
+
+    await ui.click(
+      screen.getByRole("button", {
+        name: "Save review decision",
+      })
+    );
+
+    await waitFor(() => {
+      expect(component.status).toBe("Approved");
+      expect(latest.status).toBe("Approved");
+    });
+
+    expect(latest.reviewSource).toBe("EXTERNAL_ADVISER");
+    expect(latest.reviewNotes).toBe(
+      "External adviser confirmed all revisions."
+    );
+
+    expect(latest.reviewedAt).toBeTruthy();
+    expect(component.progress).toBe(17);
+
+    const { projectApi } = await import("../services/projectApi");
+
+    const result = await projectApi.setComponentStatus(
+      TEST_PROJECT_ID,
+      component.id,
+      "Approved"
+    );
+
     expect(result.progress).toBe(100);
-    expect(result.totalTaskCount).toBe(tasks.length);
-    expect(result.completedTaskCount).toBe(tasks.length);
-    expect(result.openTaskCount).toBe(0);
-    expect(result.approvalConflict).toBe(false);
+
+    reopen(`/dashboard/components/details?id=${component.id}`);
+
+    expect(
+      await screen.findByText("Submission History")
+    ).toBeInTheDocument();
+
+    expect(
+      screen.queryByLabelText("Review decision")
+    ).not.toBeInTheDocument();
   });
 });
 /* =====================================================
@@ -873,41 +901,95 @@ describe("revision workflow", () => {
     );
 
     const component = server.components.find(
-      (component) =>
-        component.projectId ===
-          TEST_PROJECT_ID &&
-        component.status === "For Revision"
+      item =>
+        item.projectId === TEST_PROJECT_ID &&
+        item.status === "For Revision"
     );
 
-    const resubmit =
-      await screen.findByRole("button", {
-        name: "Resubmit",
-      });
+    expect(component).toBeDefined();
 
-    expect(resubmit).toBeDisabled();
+    const getVersions = () =>
+      server.submissions
+        .filter(item =>
+          String(item.componentId) === String(component.id)
+        )
+        .sort((a, b) => a.version - b.version);
+
+    const previousCount = getVersions().length;
+    const previousVersion = getVersions().at(-1);
+
+    expect(previousVersion).toBeDefined();
+    expect(previousVersion.status).toBe("For Revision");
 
     const incompleteTasks = server.tasks.filter(
-      (task) =>
+      task =>
         task.projectId === TEST_PROJECT_ID &&
         task.componentId === component.id &&
         task.status !== "Done" &&
         !task.archived
     );
 
+    expect(incompleteTasks.length).toBeGreaterThan(0);
+
     expect(
-      incompleteTasks.length
-    ).toBeGreaterThan(0);
+      await screen.findByText(
+        /Complete the remaining.*revision task.*before resubmitting/i
+      )
+    ).toBeInTheDocument();
+
+    expect(
+      screen.queryByRole("link", {
+        name: "Resubmit work",
+      })
+    ).not.toBeInTheDocument();
+
+    // Verify that the formal submission page also blocks resubmission.
+    reopen(`/dashboard/components/details?id=${component.id}`);
+
+    expect(
+      await screen.findByText(
+        /Complete all remaining revision tasks before resubmitting/i
+      )
+    ).toBeInTheDocument();
+
+    expect(
+      screen.queryByLabelText(
+        "Submission reference or document link"
+      )
+    ).not.toBeInTheDocument();
+
+    const { projectApi } = await import("../services/projectApi");
+
+    await expect(
+      projectApi.addSubmission(
+        TEST_PROJECT_ID,
+        component.id,
+        {
+          reference: "https://example.com/premature",
+          notes: "Premature resubmission",
+        }
+      )
+    ).rejects.toThrow();
+
+    expect(component.status).toBe("For Revision");
+    expect(getVersions()).toHaveLength(previousCount);
+
+    reopen("/dashboard/revisions/for-revision");
 
     for (const task of incompleteTasks) {
-      const checkbox =
-        await screen.findByRole("checkbox", { name: `Complete ${task.title}` });
+      const checkbox = await screen.findByRole(
+        "checkbox",
+        {
+          name: `Complete ${task.title}`,
+        }
+      );
 
       await ui.click(checkbox);
 
       await waitFor(() => {
         expect(
           server.tasks.find(
-            (entry) => entry.id === task.id
+            item => item.id === task.id
           ).status
         ).toBe("Done");
 
@@ -919,24 +1001,41 @@ describe("revision workflow", () => {
       });
     }
 
-    await waitFor(() => {
-      expect(
-        screen.getByRole("button", {
-          name: "Resubmit",
-        })
-      ).toBeEnabled();
-    });
+    await ui.click(
+      await screen.findByRole("link", {
+        name: "Resubmit work",
+      })
+    );
+
+    await ui.type(
+      await screen.findByLabelText(
+        "Submission reference or document link"
+      ),
+      "https://example.com/completed-revision"
+    );
+
+    await ui.type(
+      screen.getByLabelText("Submission notes"),
+      "All revision tasks have been completed."
+    );
 
     await ui.click(
       screen.getByRole("button", {
-        name: "Resubmit",
+        name: "Resubmit Work",
       })
     );
 
     await waitFor(() => {
-      expect(component.status).toBe(
-        "Resubmitted"
-      );
+      expect(component.status).toBe("Resubmitted");
+      expect(getVersions()).toHaveLength(previousCount + 1);
+    });
+
+    expect(previousVersion.status).toBe("For Revision");
+
+    expect(getVersions().at(-1)).toMatchObject({
+      version: previousVersion.version + 1,
+      status: "Resubmitted",
+      reference: "https://example.com/completed-revision",
     });
   });
 

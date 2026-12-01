@@ -1,7 +1,7 @@
 
 import { useRef, useState } from "react";
 import { useProject } from "../../context/ProjectContext";
-import { STATUSES } from "../../data/mockData";
+
 import { getProjectPermissions } from "../../utils/projectPermissions";
 import { Card } from "../ui";
 
@@ -70,7 +70,6 @@ export default function ComponentForm({
   const [form, setForm] = useState({
     name: initial?.name ?? "",
     description: initial?.description ?? "",
-    status: initial?.status ?? "Pending",
     due: initial?.due ?? "",
     owner: initial
       ? initial.owner ?? ""
@@ -119,15 +118,7 @@ export default function ComponentForm({
     liveComponent?.approvalConflict
   );
 
-  const requiresCompletedTasks =
-    form.status === "Approved" ||
-    form.status === "Resubmitted";
 
-  const blockedStatusChange =
-    Boolean(initial) &&
-    form.status !== liveComponent?.status &&
-    requiresCompletedTasks &&
-    openTasks > 0;
 
   /* ========================================
      FORM FIELD MANAGEMENT
@@ -222,20 +213,9 @@ export default function ComponentForm({
       return;
     }
 
-    if (!STATUSES.includes(form.status)) {
-      setError("Choose a valid component status.");
-      return;
-    }
 
-    if (blockedStatusChange) {
-      setError(
-        `Complete all ${openTasks} unfinished ${
-          openTasks === 1 ? "task" : "tasks"
-        } before changing the status to ${form.status}.`
-      );
 
-      return;
-    }
+
 
     if (
       ownerChanged &&
@@ -290,7 +270,6 @@ export default function ComponentForm({
       const result = await onSave({
         name,
         description,
-        status: form.status,
         due: form.due,
         owner: form.owner,
         type: form.type,
@@ -391,27 +370,19 @@ export default function ComponentForm({
         <label>
           Status
 
-          <select
-            value={form.status}
-            onChange={set("status")}
-            disabled={saving}
-          >
-            {STATUSES.map((status) => (
-              <option
-                key={status}
-                value={status}
-              >
-                {status}
-              </option>
-            ))}
-          </select>
+          <input
+            value={liveComponent?.status || initial?.status || "Pending"}
+            readOnly
+            aria-label="Section status"
+          />
 
           <small className="muted">
-            Workflow status is separate from task completion.
+            Status updates automatically through formal
+            submissions and adviser review decisions.
           </small>
         </label>
 
-        {/* COMPONENT TYPE */}
+{/* COMPONENT TYPE */}
 
         <label>
           Type
@@ -575,20 +546,7 @@ export default function ComponentForm({
           >
             This section is approved but still contains
             unfinished tasks. Complete the remaining
-            tasks or reopen the section for revision.
-          </div>
-        )}
-
-        {/* STATUS CHANGE VALIDATION */}
-
-        {blockedStatusChange && (
-          <div
-            className="alert error full"
-            role="status"
-          >
-            Complete all {openTasks} unfinished{" "}
-            {openTasks === 1 ? "task" : "tasks"} before
-            changing this section to {form.status}.
+            tasks to resolve this legacy inconsistency.
           </div>
         )}
 
@@ -616,10 +574,7 @@ export default function ComponentForm({
           <button
             type="submit"
             className="btn"
-            disabled={
-              saving ||
-              blockedStatusChange
-            }
+            disabled={saving}
           >
             {saving
               ? "Saving..."

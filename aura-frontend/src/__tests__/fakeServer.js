@@ -256,6 +256,7 @@ export function installFakeServer({
     return ({
     id: m.id,
     name: account?.fullName ?? m.name,
+    accountRole: account?.role || null,
     email: account?.email ?? m.email,
     role: m.role,
     userId: m.userId,
@@ -1320,6 +1321,10 @@ export function installFakeServer({
             );
           }
 
+          if (body.status && body.status !== "Pending") {
+            fail(400, "New sections must start as Pending.");
+          }
+
           const component = {
             id: id(),
             projectId: pid,
@@ -1327,7 +1332,7 @@ export function installFakeServer({
             description:
               body.description || null,
             type: body.type || "Other",
-            status: body.status || "Pending",
+            status: "Pending",
             dueDate: body.dueDate,
             progress: 0,
             ownerId: validateAssignee(
@@ -1371,22 +1376,113 @@ export function installFakeServer({
           method === "patch"
         ) {
           const before = component.status;
+          const after = body.status;
 
-          if (
-            body.status !== component.status &&
-            (
-              body.status === "Approved" ||
-              body.status === "Resubmitted"
-            ) &&
-            componentStats(component).openTaskCount > 0
-          ) {
-            fail(
-              400,
-              "Complete all unfinished tasks before changing the section status."
-            );
+          if (!after) {
+            fail(400, "A review status is required.");
           }
 
-          component.status = body.status;
+          if (before === after) {
+            return ok(componentDto(component));
+          }
+
+          if (
+            after === "Submitted" ||
+            after === "Resubmitted"
+          ) {
+            fail(400, "Use the formal submission form.");
+          }
+
+          const allowed =
+            before === "Submitted" ||
+            before === "Resubmitted"
+              ? ["Under Review", "For Revision", "Approved"]
+              : before === "Under Review"
+                ? ["For Revision", "Approved"]
+                : [];
+
+          if (!allowed.includes(after)) {
+            fail(400, "Invalid review transition.");
+          }
+
+          const isAdviser =
+            String(user.role || "").toLowerCase() === "adviser";
+
+          const hasRegisteredAdviser = s.members.some(
+            member =>
+              sameId(member.projectId, pid) &&
+              member.active !== false &&
+              member.userId != null &&
+              s.accounts.some(
+                account =>
+                  sameId(account.id, member.userId) &&
+                  String(account.role || "").toLowerCase() === "adviser"
+              )
+          );
+
+          let reviewSource;
+
+          if (isAdviser && !isOwner(pid)) {
+            reviewSource = "REGISTERED_ADVISER";
+          } else if (
+            isOwner(pid) &&
+            !isAdviser &&
+            !hasRegisteredAdviser
+          ) {
+            reviewSource = "EXTERNAL_ADVISER";
+          } else {
+            fail(403, "You are not authorized to review submissions.");
+          }
+
+          if (
+            after === "Approved" &&
+            componentStats(component).openTaskCount > 0
+          ) {
+            fail(400, "Complete all unfinished tasks before approval.");
+          }
+
+          const latest = s.submissions
+            .filter(
+              item =>
+                sameId(item.projectId, pid) &&
+                sameId(item.componentId, component.id)
+            )
+            .sort((a, b) => b.version - a.version)[0];
+
+          if (!latest || latest.status !== before) {
+            fail(400, "Submission history requires reconciliation.");
+          }
+
+          const note = String(body.note || "").trim();
+
+          if (
+            !note &&
+            (
+              reviewSource === "EXTERNAL_ADVISER" ||
+              after === "For Revision"
+            )
+          ) {
+            fail(400, "Review notes are required.");
+          }
+
+          if (note.length > 1000) {
+            fail(400, "Review notes exceed 1000 characters.");
+          }
+
+          Object.assign(latest, {
+            status: after,
+            reviewedById: user.id,
+            reviewedBy: user.fullName,
+            reviewerName:
+              reviewSource === "REGISTERED_ADVISER"
+                ? user.fullName
+                : null,
+            reviewSource,
+            reviewNotes: note,
+            reviewedAt: now(),
+          });
+
+          component.status = after;
 
           log(
             pid,
@@ -1407,6 +1503,10 @@ export function installFakeServer({
         }
 
         if (!m[2] && method === "put") {
+          if (body.status != null && body.status !== component.status) {
+            fail(400, "Use the formal submission and review workflow.");
+          }
+
           if (body.ownerId !== undefined && !sameId(body.ownerId, component.ownerId)) requireOwner(pid);
           Object.assign(component, {
             name: required(
@@ -2014,6 +2114,10 @@ export function installFakeServer({
         }
 
         if (method === "post") {
+          if (String(user.role || "").toLowerCase() === "adviser") {
+            fail(403, "Advisers cannot submit student work.");
+          }
+
           const previousStatus = component.status;
 
           if (
@@ -2053,15 +2157,48 @@ export function installFakeServer({
                 x.componentId === component.id
             );
 
+          const latest = [...previousVersions]
+            .sort((a, b) => b.version - a.version)[0];
+
+          if (previousStatus === "Pending" && latest) {
+            fail(400, "Existing submission history requires reconciliation.");
+          }
+
+          if (
+            previousStatus === "For Revision" &&
+            (!latest || latest.status !== "For Revision")
+          ) {
+            fail(400, "Previous submission history is inconsistent.");
+          }
+
+          const notes = String(body.notes || "").trim();
+
+          if (reference.length > 500 || notes.length > 2000) {
+            fail(400, "Submission reference or notes exceed the allowed length.");
+          }
+
           const submission = {
             id: id(),
             projectId: pid,
             componentId: component.id,
             reference,
-            notes: body.notes || "",
-            version: previousVersions.length + 1,
+            notes,
+            version: Math.max(
+              0,
+              ...previousVersions.map(
+                item => Number(item.version) || 0
+              )
+            ) + 1,
+            status: nextStatus,
+            submittedById: user.id,
             submittedBy: user.fullName,
             submittedAt: now(),
+            reviewedById: null,
+            reviewedBy: null,
+            reviewerName: null,
+            reviewSource: null,
+            reviewNotes: null,
+            reviewedAt: null,
           };
 
           s.submissions.push(submission);

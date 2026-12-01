@@ -1,4 +1,3 @@
-
 package com.csit321g1.ana.aura.service;
 
 import com.csit321g1.ana.aura.dto.ComponentDtos.ComponentRequest;
@@ -6,19 +5,21 @@ import com.csit321g1.ana.aura.dto.ComponentDtos.ComponentResponse;
 import com.csit321g1.ana.aura.dto.ComponentDtos.StatusChangeRequest;
 
 import com.csit321g1.ana.aura.exception.BadRequestException;
-import com.csit321g1.ana.aura.exception.ForbiddenException;
 
 import com.csit321g1.ana.aura.model.ComponentType;
 import com.csit321g1.ana.aura.model.HistoryType;
 import com.csit321g1.ana.aura.model.ProjectComponent;
 import com.csit321g1.ana.aura.model.ProjectMember;
+import com.csit321g1.ana.aura.model.Submission;
 import com.csit321g1.ana.aura.model.WorkStatus;
 
 import com.csit321g1.ana.aura.repository.ProjectComponentRepository;
+import com.csit321g1.ana.aura.repository.SubmissionRepository;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -31,6 +32,7 @@ import java.util.stream.Collectors;
 public class ComponentService {
 
     private final ProjectComponentRepository components;
+    private final SubmissionRepository submissions;
     private final AccessService access;
     private final SnapshotService snapshots;
     private final HistoryService history;
@@ -38,13 +40,14 @@ public class ComponentService {
 
     public ComponentService(
             ProjectComponentRepository components,
+            SubmissionRepository submissions,
             AccessService access,
             SnapshotService snapshots,
             HistoryService history,
             NotificationService notifications
     ) {
-
         this.components = components;
+        this.submissions = submissions;
         this.access = access;
         this.snapshots = snapshots;
         this.history = history;
@@ -64,6 +67,10 @@ public class ComponentService {
         AccessService.ProjectAccess ctx =
                 access.require(projectId, userId);
 
+        SubmissionLifecycle.requireInitialStatus(
+                req.status()
+        );
+
         ProjectMember owner;
 
         if (ctx.isOwner()) {
@@ -75,8 +82,6 @@ public class ComponentService {
 
         } else {
 
-            // Ordinary members can create sections
-            // assigned to themselves.
             if (req.ownerId() == null) {
 
                 owner = ctx.member();
@@ -90,23 +95,11 @@ public class ComponentService {
             }
         }
 
-        WorkStatus status = req.status() == null
-                ? WorkStatus.PENDING
-                : req.status();
-
-        validateReviewDecision(
-                ctx,
-                WorkStatus.PENDING,
-                status
-        );
-
         ProjectComponent c = new ProjectComponent();
 
         c.setProject(ctx.project());
 
-        c.setName(
-                Text.clean(req.name())
-        );
+        c.setName(Text.clean(req.name()));
 
         c.setDescription(
                 Text.clean(req.description())
@@ -122,12 +115,11 @@ public class ComponentService {
 
         c.setOwner_id(owner);
 
-        c.setStatus(status);
+        // New sections always start as Pending.
+        c.setStatus(WorkStatus.PENDING);
 
-        // The legacy database column is retained.
-        // Client-supplied progress is ignored.
-        // All API progress values are calculated
-        // dynamically through ProjectSnapshot.
+        // Legacy column retained.
+        // Actual progress is calculated from tasks.
         c.setProgress(0);
 
         c = components.save(c);
@@ -174,10 +166,7 @@ public class ComponentService {
                         status
                 );
 
-        Filters.checkRange(
-                dueFrom,
-                dueTo
-        );
+        Filters.checkRange(dueFrom, dueTo);
 
         ProjectSnapshot snap =
                 snapshots.load(ctx.project());
@@ -251,7 +240,7 @@ public class ComponentService {
     }
 
     // ==========================================
-    // UPDATE COMPONENT DETAILS
+    // UPDATE COMPONENT METADATA
     // ==========================================
 
     public ComponentResponse update(
@@ -270,6 +259,17 @@ public class ComponentService {
                         componentId
                 );
 
+        // Metadata updates cannot bypass
+        // the submission and review workflow.
+        if (req.status() != null
+                && req.status() != c.getStatus()) {
+
+            throw new BadRequestException(
+                    "Use the submission or review "
+                    + "workflow to change section status."
+            );
+        }
+
         ProjectMember currentOwner =
                 c.getOwner_id();
 
@@ -281,15 +281,11 @@ public class ComponentService {
         ProjectMember newOwner =
                 currentOwner;
 
-        // Preserve existing ownership unless
-        // a different assignment is requested.
         if (!Objects.equals(
                 currentOwnerId,
                 req.ownerId()
         )) {
 
-            // Only the project owner can change
-            // section ownership.
             access.requireOwner(ctx);
 
             newOwner = access.registeredAssignee(
@@ -305,10 +301,6 @@ public class ComponentService {
 
         List<String> changes =
                 new ArrayList<>();
-
-        // ======================================
-        // TRACK METADATA CHANGES
-        // ======================================
 
         Text.diff(
                 changes,
@@ -349,13 +341,7 @@ public class ComponentService {
                 Text.clean(req.description())
         );
 
-        // ======================================
-        // APPLY METADATA CHANGES
-        // ======================================
-
-        c.setName(
-                Text.clean(req.name())
-        );
+        c.setName(Text.clean(req.name()));
 
         c.setDescription(
                 Text.clean(req.description())
@@ -367,17 +353,10 @@ public class ComponentService {
 
         c.setOwner_id(newOwner);
 
-        // Do not modify the legacy progress column.
-        // Existing values remain preserved in MySQL.
-        //
-        // req.progress() is intentionally ignored.
-        // Actual progress comes from revision tasks.
+        // Status and progress are not changed
+        // through metadata updates.
 
         components.save(c);
-
-        // ======================================
-        // RECORD METADATA HISTORY
-        // ======================================
 
         if (!changes.isEmpty()) {
 
@@ -400,7 +379,7 @@ public class ComponentService {
     }
 
     // ==========================================
-    // CHANGE COMPONENT STATUS
+    // REVIEW SUBMISSION AND CHANGE STATUS
     // ==========================================
 
     public ComponentResponse changeStatus(
@@ -419,174 +398,205 @@ public class ComponentService {
                         componentId
                 );
 
-        WorkStatus before =
-                c.getStatus();
+        WorkStatus before = c.getStatus();
 
-        WorkStatus after =
-                req.status();
+        WorkStatus after = req.status();
 
-        validateReviewDecision(
-                ctx,
+        SubmissionLifecycle.requireReviewTransition(
                 before,
                 after
         );
 
-        if (before != after) {
+        ProjectSnapshot snap =
+                snapshots.load(ctx.project());
 
-            ProjectSnapshot snap =
-                    snapshots.load(ctx.project());
-
-            validateTaskCompletion(
-                    snap,
-                    c,
-                    after
-            );
-
-            c.setStatus(after);
-
-            // Workflow changes must not overwrite
-            // the legacy manual progress value.
-            //
-            // ProjectSnapshot calculates progress
-            // from actual task completion.
-
-            components.save(c);
-
-            String note =
-                    Text.clean(req.note());
-
-            history.entry(
-                    ctx.project(),
-                    ctx.user(),
-                    HistoryType.STATUS_CHANGE,
-                    "\""
-                            + c.getName()
-                            + "\" changed from "
-                            + before.getLabel()
-                            + " to "
-                            + after.getLabel()
-                            + (
-                                    note == null
-                                            ? ""
-                                            : ". Note: " + note
-                            )
-            )
-            .component(c)
-            .values(
-                    before.getLabel(),
-                    after.getLabel()
-            )
-            .save();
-
-            notifications.notifyProject(
-                    ctx.project(),
-                    ctx.user(),
-                    "STATUS_CHANGED",
-                    "\""
-                            + c.getName()
-                            + "\" is now "
-                            + after.getLabel()
-            );
-        }
-
-        return snapshots.load(ctx.project())
-                .toComponent(c);
-    }
-
-    // ==========================================
-    // VALIDATE TASK COMPLETION
-    // ==========================================
-
-    private void validateTaskCompletion(
-            ProjectSnapshot snap,
-            ProjectComponent component,
-            WorkStatus requestedStatus
-    ) {
-
-        boolean requiresCompletedTasks =
-                requestedStatus == WorkStatus.RESUBMITTED
-                || requestedStatus == WorkStatus.APPROVED;
-
-        if (!requiresCompletedTasks) {
-            return;
-        }
-
-        int unfinished =
-                snap.componentOpenTaskCount(
-                        component.getId()
-                );
-
-        if (unfinished > 0) {
-
-            String action =
-                    requestedStatus == WorkStatus.APPROVED
-                            ? "approved"
-                            : "resubmitted";
-
-            throw new BadRequestException(
-                    "This section cannot be "
-                            + action
-                            + " because it has "
-                            + unfinished
-                            + " unfinished "
-                            + (
-                                    unfinished == 1
-                                            ? "task"
-                                            : "tasks"
-                            )
-                            + ". Complete all active tasks first."
-            );
-        }
-    }
-
-    // ==========================================
-    // VALIDATE REVIEW DECISIONS
-    // ==========================================
-
-    private void validateReviewDecision(
-            AccessService.ProjectAccess ctx,
-            WorkStatus before,
-            WorkStatus after
-    ) {
-
+        // Repeated status requests are idempotent.
         if (before == after) {
-            return;
+
+            return snap.toComponent(c);
         }
 
-        boolean decision =
-                after == WorkStatus.UNDER_REVIEW
-                || after == WorkStatus.FOR_REVISION
-                || after == WorkStatus.APPROVED;
-
-        if (!decision) {
-            return;
-        }
-
-        boolean isAdviser =
-                "adviser".equalsIgnoreCase(
-                        ctx.user().getRole()
-                );
+        // ======================================
+        // VERIFY REVIEW AUTHORITY
+        // ======================================
 
         boolean projectHasAdviser =
-                snapshots.load(ctx.project())
-                        .activeMembers()
+                snap.activeMembers()
                         .stream()
-                        .anyMatch(m ->
-                                m.getUser() != null
-                                && "adviser".equalsIgnoreCase(
-                                        m.getUser().getRole()
+                        .anyMatch(member ->
+                                SubmissionLifecycle.isAdviser(
+                                        member.getUser()
                                 )
                         );
 
-        // Preserve the existing adviser workflow.
-        // Full adviser authorization and review
-        // transitions will be handled in FIX-007.
-        if (projectHasAdviser && !isAdviser) {
+        String reviewSource =
+                SubmissionLifecycle.requireReviewAuthority(
+                        ctx,
+                        projectHasAdviser
+                );
 
-            throw new ForbiddenException(
-                    "Only the adviser can set this status."
+        // ======================================
+        // VERIFY TASK COMPLETION
+        // ======================================
+
+        SubmissionLifecycle.requireCompletedTasks(
+                after,
+                snap.componentOpenTaskCount(componentId)
+        );
+
+        // ======================================
+        // REQUIRE ACTUAL SUBMISSION RECORD
+        // ======================================
+
+        List<Submission> versions =
+                submissions.findVersionHistory(
+                        componentId
+                );
+
+        if (versions.isEmpty()) {
+
+            throw new BadRequestException(
+                    "No submission record exists for "
+                    + "this section. Submit project "
+                    + "work before recording a review."
             );
         }
+
+        Submission latest = versions.get(0);
+
+        if (latest.getStatus() != before) {
+
+            throw new BadRequestException(
+                    "The section status does not match "
+                    + "its latest submission. "
+                    + "Reconcile the existing workflow "
+                    + "before recording another decision."
+            );
+        }
+
+        // ======================================
+        // VALIDATE REVIEW NOTES
+        // ======================================
+
+        String note = Text.clean(req.note());
+
+        if (note != null && note.length() > 1000) {
+
+            throw new BadRequestException(
+                    "Review notes cannot exceed "
+                    + "1000 characters."
+            );
+        }
+
+        boolean externalReview =
+                SubmissionLifecycle.EXTERNAL_ADVISER
+                        .equals(reviewSource);
+
+        // External decisions must be documented.
+        if (externalReview
+                && (note == null || note.isBlank())) {
+
+            throw new BadRequestException(
+                    "Provide a note documenting "
+                    + "the external adviser decision."
+            );
+        }
+
+        if (after == WorkStatus.FOR_REVISION
+                && (note == null || note.isBlank())) {
+
+            throw new BadRequestException(
+                    "Provide revision instructions "
+                    + "before requesting revisions."
+            );
+        }
+
+        // ======================================
+        // PERSIST SUBMISSION REVIEW
+        // ======================================
+
+        latest.setStatus(after);
+
+        // Authenticated account recording the
+        // decision, not necessarily its originator.
+        latest.setReviewedBy(ctx.user());
+
+        latest.setReviewSource(reviewSource);
+
+        latest.setReviewerName(
+                externalReview
+                        ? null
+                        : ctx.user().getFullName()
+        );
+
+        latest.setReviewNotes(note);
+
+        latest.setReviewedAt(Instant.now());
+
+        submissions.save(latest);
+
+        // ======================================
+        // SYNCHRONIZE SECTION STATUS
+        // ======================================
+
+        c.setStatus(after);
+
+        // Never overwrite legacy progress.
+        components.save(c);
+
+        // ======================================
+        // RECORD WORKFLOW HISTORY
+        // ======================================
+
+        String sourceLabel =
+                externalReview
+                        ? "External adviser decision recorded by "
+                        : "Registered adviser decision by ";
+
+        history.entry(
+                ctx.project(),
+                ctx.user(),
+                HistoryType.STATUS_CHANGE,
+                "\""
+                        + c.getName()
+                        + "\" changed from "
+                        + before.getLabel()
+                        + " to "
+                        + after.getLabel()
+                        + " (submission version "
+                        + latest.getVersion_number()
+                        + "). "
+                        + sourceLabel
+                        + ctx.user().getFullName()
+                        + (
+                                note == null
+                                        ? ""
+                                        : ". Note: " + note
+                        )
+        )
+        .component(c)
+        .values(
+                before.getLabel(),
+                after.getLabel()
+        )
+        .save();
+
+        // ======================================
+        // NOTIFY PROJECT MEMBERS
+        // ======================================
+
+        notifications.notifyProject(
+                ctx.project(),
+                ctx.user(),
+                "STATUS_CHANGED",
+                "\""
+                        + c.getName()
+                        + "\" is now "
+                        + after.getLabel()
+        );
+
+        return snapshots.load(ctx.project())
+                .toComponent(c);
     }
 
     // ==========================================
@@ -611,12 +621,8 @@ public class ComponentService {
                         componentId
                 );
 
-        // Preserve all existing feedback,
-        // tasks, submissions and history.
-        //
-        // Archived sections are automatically
-        // excluded from project progress.
-
+        // Preserve all feedback, tasks,
+        // submissions and historical records.
         c.setArchived(true);
 
         components.save(c);

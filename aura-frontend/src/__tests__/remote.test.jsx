@@ -528,26 +528,64 @@ describe("server-backed dashboard", () => {
 
     await createProjectAndSelect(ui);
 
-    const projectId =
-      server.projects[0].id;
+    const projectId = server.projects[0].id;
 
-    server.components.push({
+    const component = {
       id: 901,
       projectId,
       name: "Prototype",
       description: null,
       type: "Prototype",
-      status: "For Revision",
+      status: "Pending",
       dueDate: "2026-12-01",
       progress: 20,
       ownerId: null,
       archived: false,
-    });
+    };
+
+    server.components.push(component);
+
+    const { projectApi } = await import("../services/projectApi");
+
+    // Create the initial submission through the API.
+    await projectApi.addSubmission(
+      projectId,
+      component.id,
+      {
+        reference: "https://example.com/prototype-v1",
+        notes: "Initial prototype",
+      }
+    );
+
+    expect(component.status).toBe("Submitted");
+
+    // Record the external adviser decision.
+    await projectApi.setComponentStatus(
+      projectId,
+      component.id,
+      "For Revision",
+      "Fix the login bug before resubmitting."
+    );
+
+    expect(component.status).toBe("For Revision");
+
+    const getVersions = () =>
+      server.submissions
+        .filter(item =>
+          String(item.componentId) === String(component.id)
+        )
+        .sort((a, b) => a.version - b.version);
+
+    expect(getVersions()).toHaveLength(1);
+
+    const original = getVersions()[0];
+
+    expect(original.status).toBe("For Revision");
 
     server.tasks.push({
       id: 902,
       projectId,
-      componentId: 901,
+      componentId: component.id,
       feedbackId: null,
       title: "Fix login bug",
       description: null,
@@ -558,50 +596,31 @@ describe("server-backed dashboard", () => {
       archived: false,
     });
 
-    reopen(
-      "/dashboard/revisions/for-revision"
+    reopen("/dashboard/revisions/for-revision");
+
+    const checkbox = await screen.findByRole(
+      "checkbox",
+      {
+        name: "Complete Fix login bug",
+      }
     );
 
-    const resubmit =
-      await screen.findByRole(
-        "button",
-        {
-          name: "Resubmit",
-        }
-      );
-
-    expect(resubmit).toBeDisabled();
-
-    /*
-     * RevisionTask provides an explicit
-     * accessible checkbox label.
-     */
-
-    const checkbox =
-      await screen.findByRole(
-        "checkbox",
-        {
-          name: "Complete Fix login bug",
-        }
-      );
+    expect(checkbox).not.toBeChecked();
+    expect(checkbox).toBeEnabled();
 
     expect(
-      checkbox
-    ).not.toBeChecked();
-
-    expect(
-      checkbox
-    ).toBeEnabled();
+      screen.queryByRole("link", {
+        name: "Resubmit work",
+      })
+    ).not.toBeInTheDocument();
 
     await ui.click(checkbox);
 
     await waitFor(() => {
       expect(
-        server.tasks[0].status
+        server.tasks.find(task => task.id === 902).status
       ).toBe("Done");
-    });
 
-    await waitFor(() => {
       expect(
         screen.getByRole("checkbox", {
           name: "Complete Fix login bug",
@@ -609,25 +628,69 @@ describe("server-backed dashboard", () => {
       ).toBeChecked();
     });
 
-    await waitFor(() => {
-      expect(
-        screen.getByRole("button", {
-          name: "Resubmit",
-        })
-      ).toBeEnabled();
-    });
+    await ui.click(
+      await screen.findByRole("link", {
+        name: "Resubmit work",
+      })
+    );
+
+    await ui.type(
+      await screen.findByLabelText(
+        "Submission reference or document link"
+      ),
+      "https://example.com/prototype-v2"
+    );
+
+    await ui.type(
+      screen.getByLabelText("Submission notes"),
+      "Fixed the login bug."
+    );
 
     await ui.click(
       screen.getByRole("button", {
-        name: "Resubmit",
+        name: "Resubmit Work",
       })
     );
 
     await waitFor(() => {
-      expect(
-        server.components[0].status
-      ).toBe("Resubmitted");
+      expect(component.status).toBe("Resubmitted");
+      expect(getVersions()).toHaveLength(2);
     });
+
+    expect(original.status).toBe("For Revision");
+
+    expect(original.reference).toBe(
+      "https://example.com/prototype-v1"
+    );
+
+    expect(getVersions()[1]).toMatchObject({
+      version: 2,
+      status: "Resubmitted",
+      reference: "https://example.com/prototype-v2",
+      notes: "Fixed the login bug.",
+    });
+
+    reopen("/dashboard/revisions/resubmitted");
+
+    expect(
+      await screen.findByRole("link", {
+        name: "Prototype",
+      })
+    ).toBeInTheDocument();
+
+    reopen(`/dashboard/components/details?id=${component.id}`);
+
+    expect(
+      await screen.findByText("Submission History")
+    ).toBeInTheDocument();
+
+    expect(
+      screen.getByText(/^Version 1$/)
+    ).toBeInTheDocument();
+
+    expect(
+      screen.getByText(/^Version 2/)
+    ).toBeInTheDocument();
   });
 
   /* ========================================

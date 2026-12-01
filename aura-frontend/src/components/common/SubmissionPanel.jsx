@@ -1,0 +1,532 @@
+import { useState } from "react";
+
+import { useProject } from "../../context/ProjectContext";
+
+import {
+  Card,
+  Empty,
+  StatusBadge,
+  formatDate,
+} from "../ui";
+
+import {
+  getProjectPermissions,
+} from "../../utils/projectPermissions";
+
+import {
+  getSubmissionHistory,
+  getLatestSubmission,
+  getOpenTaskCount,
+  getReviewSourceLabel,
+  getSubmissionActionLabel,
+  validateSubmission,
+  validateReview,
+} from "../../utils/submissionLifecycle";
+
+export default function SubmissionPanel({
+  component,
+}) {
+  return (
+    <SubmissionContent
+      key={component?.id || "empty"}
+      component={component}
+    />
+  );
+}
+
+function SubmissionContent({ component }) {
+  const { data, user, actions } = useProject();
+
+  const [reference, setReference] = useState("");
+  const [notes, setNotes] = useState("");
+  const [decision, setDecision] = useState("");
+  const [reviewNote, setReviewNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const permissions = getProjectPermissions(
+    user,
+    data.project,
+    data.members || []
+  );
+
+  const submissions = data.submissions || [];
+  const tasks = data.tasks || [];
+
+  if (!component) {
+    return <Empty text="Select a project section." />;
+  }
+
+  const history = getSubmissionHistory(
+    submissions,
+    component.id
+  );
+
+  const latest = getLatestSubmission(
+    submissions,
+    component.id
+  );
+
+  const openTasks = getOpenTaskCount(
+    component,
+    tasks
+  );
+
+  const canSubmit =
+    permissions.canSubmitComponent(component);
+
+  const allowedDecisions =
+    permissions.getAllowedReviewStatuses(component);
+
+  const canReview =
+    allowedDecisions.length > 0 && Boolean(latest);
+
+  const inconsistent =
+    component.status === "Pending"
+      ? Boolean(latest)
+      : !latest || latest.status !== component.status;
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+
+    if (busy) return;
+
+    setError("");
+
+    const validation = validateSubmission({
+      component,
+      submissions,
+      tasks,
+      permissions,
+      reference,
+      notes,
+    });
+
+    if (validation) {
+      setError(validation);
+      return;
+    }
+
+    setBusy(true);
+
+    try {
+      const result = await actions.submitWork(
+        component.id,
+        {
+          reference: reference.trim(),
+          notes: notes.trim(),
+        }
+      );
+
+      if (result === null || result === false) {
+        setError("Submission could not be saved.");
+        return;
+      }
+
+      setReference("");
+      setNotes("");
+    } catch (err) {
+      setError(
+        err?.message || "Unable to submit work."
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleReview(event) {
+    event.preventDefault();
+
+    if (busy) return;
+
+    setError("");
+
+    const validation = validateReview({
+      component,
+      submissions,
+      tasks,
+      permissions,
+      status: decision,
+      note: reviewNote,
+    });
+
+    if (validation) {
+      setError(validation);
+      return;
+    }
+
+    setBusy(true);
+
+    try {
+      const result = await actions.setApproval(
+        component.id,
+        decision,
+        reviewNote.trim()
+      );
+
+      if (result === null || result === false) {
+        setError("Review decision could not be saved.");
+        return;
+      }
+
+      setDecision("");
+      setReviewNote("");
+    } catch (err) {
+      setError(
+        err?.message || "Unable to record review."
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <Card>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            flexWrap: "wrap",
+          }}
+        >
+          <div>
+            <h3>Submission & Review</h3>
+
+            <p className="muted">
+              {component.name}
+            </p>
+          </div>
+
+          <StatusBadge status={component.status} />
+        </div>
+
+        <p className="muted">
+          {latest
+            ? `Latest submission: Version ${latest.version}`
+            : "No submission recorded yet."}
+          {" · "}
+          {openTasks} unfinished task
+          {openTasks !== 1 ? "s" : ""}
+        </p>
+
+        {error && (
+          <p
+            role="alert"
+            style={{ color: "#dc2626" }}
+          >
+            {error}
+          </p>
+        )}
+
+        {inconsistent && (
+          <p
+            role="alert"
+            style={{ color: "#b45309" }}
+          >
+            The section status and submission history
+            are inconsistent. Existing records require
+            reconciliation before continuing.
+          </p>
+        )}
+
+        {component.status === "Approved" && (
+          <p className="muted">
+            This section has been approved. No further
+            submissions or review decisions are available.
+          </p>
+        )}
+
+        {component.status === "For Revision" &&
+          openTasks > 0 && (
+            <p className="muted">
+              Complete all remaining revision tasks
+              before resubmitting.
+            </p>
+          )}
+
+        {permissions.hasRegisteredAdviser &&
+          !permissions.canReviewAsAdviser && (
+            <p className="muted">
+              Review decisions must be recorded by
+              a registered project adviser.
+            </p>
+          )}
+
+        {canSubmit && !inconsistent && (
+          <form onSubmit={handleSubmit}>
+            <div className="field">
+              <label
+                htmlFor={`reference-${component.id}`}
+              >
+                Submission reference or document link
+              </label>
+
+              <input
+                id={`reference-${component.id}`}
+                value={reference}
+                onChange={(event) =>
+                  setReference(event.target.value)
+                }
+                placeholder="https://docs.google.com/..."
+                maxLength={500}
+                required
+                disabled={busy}
+              />
+            </div>
+
+            <div className="field">
+              <label
+                htmlFor={`notes-${component.id}`}
+              >
+                Submission notes
+              </label>
+
+              <textarea
+                id={`notes-${component.id}`}
+                value={notes}
+                onChange={(event) =>
+                  setNotes(event.target.value)
+                }
+                placeholder="Describe the submitted work or changes made."
+                maxLength={2000}
+                rows={3}
+                disabled={busy}
+              />
+            </div>
+
+            <div className="btn-row">
+              <button
+                type="submit"
+                className="btn"
+                disabled={busy || !reference.trim()}
+              >
+                {busy
+                  ? "Saving..."
+                  : getSubmissionActionLabel(component)}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {canReview && !inconsistent && (
+          <form onSubmit={handleReview}>
+            <h4>
+              {permissions.canReviewAsAdviser
+                ? "Review submission"
+                : "Record external adviser decision"}
+            </h4>
+
+            {permissions.canRecordExternalReview && (
+              <p className="muted">
+                Record only decisions actually
+                communicated by your external adviser.
+                This is not a verified adviser approval
+                performed through an adviser account.
+              </p>
+            )}
+
+            <div className="field">
+              <label
+                htmlFor={`decision-${component.id}`}
+              >
+                Review decision
+              </label>
+
+              <select
+                id={`decision-${component.id}`}
+                value={decision}
+                onChange={(event) =>
+                  setDecision(event.target.value)
+                }
+                required
+                disabled={busy}
+              >
+                <option value="">
+                  Select a decision
+                </option>
+
+                {allowedDecisions.map((status) => (
+                  <option key={status} value={status}>
+                    {status}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="field">
+              <label
+                htmlFor={`review-note-${component.id}`}
+              >
+                Review notes
+              </label>
+
+              <textarea
+                id={`review-note-${component.id}`}
+                value={reviewNote}
+                onChange={(event) =>
+                  setReviewNote(event.target.value)
+                }
+                placeholder="Document the decision or required revisions."
+                maxLength={1000}
+                rows={4}
+                required={
+                  permissions.canRecordExternalReview ||
+                  decision === "For Revision"
+                }
+                disabled={busy}
+              />
+            </div>
+
+            {openTasks > 0 && (
+              <p className="muted">
+                Approval becomes available after all
+                unfinished tasks are completed.
+              </p>
+            )}
+
+            <div className="btn-row">
+              <button
+                type="submit"
+                className="btn"
+                disabled={busy || !decision}
+              >
+                {busy
+                  ? "Saving..."
+                  : "Save review decision"}
+              </button>
+            </div>
+          </form>
+        )}
+      </Card>
+
+      <Card>
+        <h3>Submission History</h3>
+
+        <p className="muted">
+          Every formal submission creates a separate
+          version. Previous versions remain available.
+        </p>
+
+        {history.length === 0 ? (
+          <Empty text="No submission history yet." />
+        ) : (
+          history.map((submission, index) => (
+            <article
+              key={submission.id}
+              style={{
+                padding: "16px 0",
+                borderTop:
+                  "1px solid var(--border, #e5e7eb)",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 8,
+                  flexWrap: "wrap",
+                }}
+              >
+                <strong>
+                  Version {submission.version}
+                  {index === 0 ? " · Latest" : ""}
+                </strong>
+
+                <StatusBadge
+                  status={submission.status}
+                />
+              </div>
+
+              <p className="muted">
+                Submitted by{" "}
+                {submission.submittedBy ||
+                  "Unknown user"}
+                {" · "}
+                {submission.submittedAt
+                  ? formatDate(submission.submittedAt)
+                  : "Date unavailable"}
+              </p>
+
+              {submission.reference && (
+                <p style={{ overflowWrap: "anywhere" }}>
+                  {/^https?:\/\//i.test(
+                    submission.reference
+                  ) ? (
+                    <a
+                      href={submission.reference}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Open submitted document
+                    </a>
+                  ) : (
+                    submission.reference
+                  )}
+                </p>
+              )}
+
+              {submission.notes && (
+                <p
+                  style={{
+                    whiteSpace: "pre-wrap",
+                    overflowWrap: "anywhere",
+                  }}
+                >
+                  {submission.notes}
+                </p>
+              )}
+
+              {submission.reviewSource && (
+                <div>
+                  <strong>
+                    {getReviewSourceLabel(
+                      submission.reviewSource
+                    )}
+                  </strong>
+
+                  <p className="muted">
+                    {submission.reviewSource ===
+                    "EXTERNAL_ADVISER"
+                      ? "Recorded by: "
+                      : "Reviewed by: "}
+
+                    {submission.reviewSource ===
+                    "EXTERNAL_ADVISER"
+                      ? submission.reviewedBy ||
+                        "Unknown user"
+                      : submission.reviewerName ||
+                        submission.reviewedBy ||
+                        "Unknown reviewer"}
+                  </p>
+
+                  {submission.reviewedAt && (
+                    <p className="muted">
+                      {formatDate(
+                        submission.reviewedAt
+                      )}
+                    </p>
+                  )}
+
+                  {submission.reviewNotes && (
+                    <p
+                      style={{
+                        whiteSpace: "pre-wrap",
+                        overflowWrap: "anywhere",
+                      }}
+                    >
+                      {submission.reviewNotes}
+                    </p>
+                  )}
+                </div>
+              )}
+            </article>
+          ))
+        )}
+      </Card>
+    </>
+  );
+}

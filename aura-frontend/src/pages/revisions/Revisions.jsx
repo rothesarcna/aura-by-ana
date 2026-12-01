@@ -30,36 +30,7 @@ const VIEW_STATUS = {
   approved: "Approved",
 };
 
-const NEXT = {
-  Pending: [
-    ["Submit", "Submitted"],
-  ],
 
-  Submitted: [
-    ["Start review", "Under Review"],
-  ],
-
-  "Under Review": [
-    ["Request revision", "For Revision"],
-    ["Approve", "Approved"],
-  ],
-
-  "For Revision": [
-    ["Resubmit", "Resubmitted"],
-  ],
-
-  Resubmitted: [
-    ["Start review", "Under Review"],
-  ],
-
-  Approved: [],
-};
-
-const DECISIONS = new Set([
-  "Under Review",
-  "For Revision",
-  "Approved",
-]);
 
 const sameId = (a, b) =>
   a != null &&
@@ -925,96 +896,9 @@ function RevisionCard({ revision }) {
   const allDone =
     unfinished === 0;
 
-  /*
-   * Preserve the existing adviser review
-   * workflow until FIX-007.
-   *
-   * Academic roles are not reliable
-   * authorization credentials.
-   *
-   * The backend must validate every
-   * review decision.
-   */
-
-  const hasKnownAdviser = (
-    data.members || []
-  ).some(
-    (member) =>
-      member.registered &&
-      member.active !== false &&
-      (
-        member.accountRole === "adviser" ||
-        member.userRole === "adviser"
-      )
-  );
-
-  const canDecide =
-    permissions.canAccess &&
-    (
-      !hasKnownAdviser ||
-      user?.role === "adviser"
-    );
-
-  const availableTransitions = (
-    NEXT[revision.status] || []
-  ).filter(
-    ([, next]) =>
-      permissions.canAccess &&
-      (
-        !DECISIONS.has(next) ||
-        canDecide
-      )
-  );
-
   const blocked =
     revision.status === "For Revision" &&
     !allDone;
-
-  const changeStatus = async (next) => {
-    if (
-      !availableTransitions.some(
-        ([, status]) => status === next
-      )
-    ) {
-      return setError(
-        "This status transition is not available."
-      );
-    }
-
-    if (
-      next === "Resubmitted" &&
-      !allDone
-    ) {
-      return setError(
-        "Complete all revision tasks before resubmitting."
-      );
-    }
-
-    if (
-      next === "Approved" &&
-      !allDone
-    ) {
-      return setError(
-        "Complete all outstanding revision tasks before approval."
-      );
-    }
-
-    if (
-      next === "Approved" &&
-      !window.confirm(
-        `Approve "${revision.title}"?`
-      )
-    ) {
-      return;
-    }
-
-    await execute(() =>
-      actions.setRevisionStatus(
-        revision.id,
-        next
-      )
-    );
-  };
 
   return (
     <Card
@@ -1122,40 +1006,21 @@ function RevisionCard({ revision }) {
         className="btn-row"
         style={{ marginTop: 16 }}
       >
-        {availableTransitions.map(
-          ([label, next]) => {
-            const disabled =
-              busy ||
-              (
-                next === "Resubmitted" &&
-                !allDone
-              ) ||
-              (
-                next === "Approved" &&
-                !allDone
-              );
-
-            return (
-              <button
-                key={next}
-                className="btn small"
-                disabled={disabled}
-                title={
-                  disabled && !busy
-                    ? "Complete all revision tasks first."
-                    : ""
-                }
-                onClick={() =>
-                  changeStatus(next)
-                }
-              >
-                {busy
-                  ? "Saving..."
-                  : label}
-              </button>
-            );
-          }
+        {component && (
+          <Link
+            className="btn small"
+            to={`/dashboard/components/details?id=${componentId}`}
+          >
+            {permissions.canSubmitComponent(component)
+              ? component.status === "For Revision"
+                ? "Resubmit work"
+                : "Submit work"
+              : permissions.canReviewComponent(component)
+                ? "Review submission"
+                : "View submission history"}
+          </Link>
         )}
+
 
         <Link
           className="btn ghost small"

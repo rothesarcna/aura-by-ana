@@ -1,4 +1,3 @@
-
 package com.csit321g1.ana.aura.service;
 
 import com.csit321g1.ana.aura.dto.SubmissionDtos.SubmissionRequest;
@@ -19,7 +18,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Comparator;
 import java.util.List;
-import java.util.stream.Collectors;
 
 @Service
 @Transactional
@@ -38,7 +36,6 @@ public class SubmissionService {
             HistoryService history,
             SnapshotService snapshots
     ) {
-
         this.submissions = submissions;
         this.components = components;
         this.access = access;
@@ -60,33 +57,24 @@ public class SubmissionService {
         AccessService.ProjectAccess ctx =
                 access.require(projectId, userId);
 
+        SubmissionLifecycle.requireStudentSubmission(ctx);
+
         ProjectComponent component =
-                access.component(
-                        projectId,
-                        componentId
-                );
+                access.component(projectId, componentId);
 
-        WorkStatus before =
-                component.getStatus();
-
-        // Validate the workflow before saving
-        // any submission or history records.
-        validateSubmissionStatus(before);
-
-        boolean resubmission =
-                before == WorkStatus.FOR_REVISION;
+        WorkStatus before = component.getStatus();
 
         WorkStatus after =
-                resubmission
-                        ? WorkStatus.RESUBMITTED
-                        : WorkStatus.SUBMITTED;
+                SubmissionLifecycle.submissionStatus(before);
+
+        boolean resubmission =
+                after == WorkStatus.RESUBMITTED;
 
         // ======================================
         // VALIDATE SUBMISSION REFERENCE
         // ======================================
 
-        String reference =
-                Text.clean(req.reference());
+        String reference = Text.clean(req.reference());
 
         if (reference == null || reference.isBlank()) {
 
@@ -95,76 +83,120 @@ public class SubmissionService {
             );
         }
 
+        if (reference.length() > 500) {
+
+            throw new BadRequestException(
+                    "The submission reference cannot "
+                    + "exceed 500 characters."
+            );
+        }
+
+        String notes = Text.clean(req.notes());
+
+        if (notes != null && notes.length() > 2000) {
+
+            throw new BadRequestException(
+                    "Submission notes cannot exceed "
+                    + "2000 characters."
+            );
+        }
+
         // ======================================
-        // VALIDATE REVISION TASK COMPLETION
+        // VALIDATE TASK COMPLETION
         // ======================================
 
         ProjectSnapshot snap =
                 snapshots.load(ctx.project());
 
-        if (resubmission) {
+        SubmissionLifecycle.requireCompletedTasks(
+                after,
+                snap.componentOpenTaskCount(componentId)
+        );
 
-            validateResubmission(
-                    snap,
-                    component
+        // ======================================
+        // VALIDATE SUBMISSION HISTORY
+        // ======================================
+
+        List<Submission> versions =
+                submissions.findVersionHistory(componentId);
+
+        Submission latest =
+                versions.isEmpty()
+                        ? null
+                        : versions.get(0);
+
+        if (!resubmission && latest != null) {
+
+            throw new BadRequestException(
+                    "This section already has submission "
+                    + "history. Its workflow status must "
+                    + "be reconciled before submitting again."
+            );
+        }
+
+        if (resubmission && latest == null) {
+
+            throw new BadRequestException(
+                    "No previous submission was found. "
+                    + "The section's submission history "
+                    + "must be reconciled first."
+            );
+        }
+
+        if (resubmission
+                && latest.getStatus()
+                        != WorkStatus.FOR_REVISION) {
+
+            throw new BadRequestException(
+                    "The latest submission must be "
+                    + "marked For Revision before "
+                    + "a new version can be submitted."
             );
         }
 
         // ======================================
-        // DETERMINE SUBMISSION VERSION
+        // DETERMINE NEXT VERSION
         // ======================================
 
         int nextVersion =
-                submissions
-                        .findByComponent_Id(componentId)
-                        .size() + 1;
+                versions.stream()
+                        .mapToInt(Submission::getVersion_number)
+                        .max()
+                        .orElse(0) + 1;
 
         // ======================================
-        // SAVE SUBMISSION
+        // PERSIST SUBMISSION
         // ======================================
 
-        Submission submission =
-                new Submission();
+        Submission submission = new Submission();
 
         submission.setComponent(component);
 
-        submission.setSubmission_reference(
-                reference
-        );
+        submission.setSubmission_reference(reference);
 
-        submission.setSubmission_notes(
-                Text.clean(req.notes())
-        );
+        submission.setSubmission_notes(notes);
 
-        submission.setVersion_number(
-                nextVersion
-        );
+        submission.setVersion_number(nextVersion);
 
         submission.setStatus(after);
 
-        submission.setSubmitted_by(
-                ctx.user()
-        );
+        submission.setSubmitted_by(ctx.user());
 
-        submission =
-                submissions.save(submission);
+        submission = submissions.save(submission);
 
         // ======================================
-        // UPDATE SECTION WORKFLOW STATUS
+        // SYNCHRONIZE SECTION STATUS
         // ======================================
 
         component.setStatus(after);
 
-        // Never overwrite the legacy progress
-        // column during submission.
-        //
-        // Progress is calculated dynamically
-        // from actual revision task completion.
+        // Automatic progress remains calculated
+        // from active revision tasks.
 
         components.save(component);
 
         // ======================================
-        // RECORD SUBMISSION HISTORY
+        // RECORD HISTORY
         // ======================================
 
         String action =
@@ -180,7 +212,7 @@ public class SubmissionService {
                         + " \""
                         + component.getName()
                         + "\" (version "
-                        + submission.getVersion_number()
+                        + nextVersion
                         + ")"
         )
         .component(component)
@@ -194,84 +226,6 @@ public class SubmissionService {
     }
 
     // ==========================================
-    // VALIDATE WORKFLOW STATUS
-    // ==========================================
-
-    private void validateSubmissionStatus(
-            WorkStatus status
-    ) {
-
-        if (status == WorkStatus.APPROVED) {
-
-            throw new BadRequestException(
-                    "This section has already been approved. "
-                    + "Reopen it for revision before "
-                    + "creating another submission."
-            );
-        }
-
-        if (status == WorkStatus.UNDER_REVIEW) {
-
-            throw new BadRequestException(
-                    "This section is currently under review. "
-                    + "Wait for the review decision before "
-                    + "creating another submission."
-            );
-        }
-
-        if (status == WorkStatus.SUBMITTED
-                || status == WorkStatus.RESUBMITTED) {
-
-            throw new BadRequestException(
-                    "This section already has a pending "
-                    + "submission. Wait for the review "
-                    + "decision before submitting again."
-            );
-        }
-
-        if (status != WorkStatus.PENDING
-                && status != WorkStatus.FOR_REVISION) {
-
-            throw new BadRequestException(
-                    "This section cannot be submitted "
-                    + "in its current status."
-            );
-        }
-    }
-
-    // ==========================================
-    // VALIDATE RESUBMISSION COMPLETION
-    // ==========================================
-
-    private void validateResubmission(
-            ProjectSnapshot snap,
-            ProjectComponent component
-    ) {
-
-        int unfinished =
-                snap.componentOpenTaskCount(
-                        component.getId()
-                );
-
-        if (unfinished > 0) {
-
-            throw new BadRequestException(
-                    "This section cannot be resubmitted "
-                    + "because it has "
-                    + unfinished
-                    + " unfinished "
-                    + (
-                            unfinished == 1
-                                    ? "task"
-                                    : "tasks"
-                    )
-                    + ". Complete all active revision "
-                    + "tasks first."
-            );
-        }
-    }
-
-    // ==========================================
     // LIST PROJECT SUBMISSIONS
     // ==========================================
 
@@ -281,10 +235,7 @@ public class SubmissionService {
             Long projectId
     ) {
 
-        access.require(
-                projectId,
-                userId
-        );
+        access.require(projectId, userId);
 
         return submissions
                 .findByComponent_Project_Id(projectId)
@@ -296,9 +247,13 @@ public class SubmissionService {
                                         Comparator.reverseOrder()
                                 )
                         )
+                        .thenComparing(
+                                Submission::getId,
+                                Comparator.reverseOrder()
+                        )
                 )
                 .map(this::toResponse)
-                .collect(Collectors.toList());
+                .toList();
     }
 
     // ==========================================
@@ -329,7 +284,33 @@ public class SubmissionService {
                                 .getSubmitted_by()
                                 .getFullName(),
 
-                submission.getSubmitted_at()
+                submission.getSubmitted_at(),
+
+                submission.getSubmitted_by() == null
+                        ? null
+                        : submission
+                                .getSubmitted_by()
+                                .getId(),
+
+                submission.getReviewedBy() == null
+                        ? null
+                        : submission
+                                .getReviewedBy()
+                                .getId(),
+
+                submission.getReviewedBy() == null
+                        ? null
+                        : submission
+                                .getReviewedBy()
+                                .getFullName(),
+
+                submission.getReviewerName(),
+
+                submission.getReviewSource(),
+
+                submission.getReviewNotes(),
+
+                submission.getReviewedAt()
         );
     }
 }

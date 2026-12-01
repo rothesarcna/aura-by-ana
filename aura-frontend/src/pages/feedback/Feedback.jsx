@@ -52,6 +52,8 @@ import {
   Save,
 } from "lucide-react";
 
+import ClarificationTracker from "./ClarificationTracker";
+
 import "./FeedbackAssistant.css";
 
 /* ==========================================
@@ -2523,9 +2525,11 @@ export default function Feedback({
   }
 
   if (view === "clarifications") {
-    items = feedback.filter(
-      (item) =>
-        item.type === "clarification"
+    return (
+      <>
+        <FormError message={error} />
+        <ClarificationTracker />
+      </>
     );
   }
 

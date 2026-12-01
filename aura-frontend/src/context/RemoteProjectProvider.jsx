@@ -28,6 +28,11 @@ import {
   validateRevision,
 } from "../utils/feedbackLifecycle";
 
+import {
+  validateSubmission,
+  validateReview,
+} from "../utils/submissionLifecycle";
+
 import { defaultSettings } from "../data/mockData";
 import { ProjectContext } from "./sharedProjectContext";
 
@@ -342,7 +347,22 @@ export function RemoteProjectProvider({ children }) {
     ) || EMPTY;
 
   const files = [
-    ...(ws.submissions || []),
+    ...(ws.submissions || []).map((submission) => {
+      const reference = submission.reference || "";
+      const isLink = /^https?:\/\//i.test(reference);
+
+      return {
+        ...submission,
+        id: `sub-${submission.id}`,
+        submissionId: submission.id,
+        kind: isLink ? "link" : "file",
+        name: submission.notes || reference,
+        url: isLink ? reference : "",
+        size: `v${submission.version}`,
+        addedBy: submission.submittedBy,
+        date: submission.submittedAt,
+      };
+    }),
     ...(
       (
         selectedProject &&
@@ -604,7 +624,7 @@ export function RemoteProjectProvider({ children }) {
           type: form.type || null,
           dueDate: form.due || null,
           ownerId: toNumber(form.owner),
-          status: form.status || "Pending",
+          status: "Pending",
         })
       );
     },
@@ -648,18 +668,7 @@ export function RemoteProjectProvider({ children }) {
           }
         );
 
-        if (
-          patch.status &&
-          patch.status !== current.status
-        ) {
-          return projectApi.setComponentStatus(
-            projectId,
-            id,
-            patch.status
-          );
-        }
-
-        return result;
+return result;
       }, { projectId });
     },
 
@@ -675,30 +684,99 @@ export function RemoteProjectProvider({ children }) {
       );
     },
 
-    requestApproval: (id) =>
-      run(() =>
-        projectApi.setComponentStatus(
-          sid(),
-          id,
-          "Submitted",
-          "Adviser approval requested"
-        )
-      ),
+    submitWork: (id, { reference, notes = "" } = {}) => {
+      const projectId = sid();
 
-    setApproval: (id, approval) => {
+      const component = findById(
+        ws.components,
+        id
+      );
+
+      if (
+        !component ||
+        !sameId(component.projectId, projectId)
+      ) {
+        return fail("Select a valid project section.");
+      }
+
+      const validation = validateSubmission({
+        component,
+        submissions: ws.submissions || [],
+        tasks: ws.tasks || [],
+        permissions,
+        reference,
+        notes,
+      });
+
+      if (validation) {
+        return fail(validation);
+      }
+
+      return run(
+        () =>
+          projectApi.addSubmission(
+            projectId,
+            id,
+            {
+              reference: String(reference).trim(),
+              notes: String(notes || "").trim(),
+            }
+          ),
+        { projectId }
+      );
+    },
+
+    requestApproval: (id, reference = "", notes = "") =>
+      actions.submitWork(id, { reference, notes }),
+    setApproval: (id, approval, note = "") => {
+      const projectId = sid();
+
+      const component = findById(
+        ws.components,
+        id
+      );
+
+      if (
+        !component ||
+        !sameId(component.projectId, projectId)
+      ) {
+        return fail("Select a valid project section.");
+      }
+
       const status = {
         Approved: "Approved",
         Rejected: "For Revision",
         Pending: "Under Review",
-      }[approval] ?? "Pending";
+        "For Revision": "For Revision",
+        "Under Review": "Under Review",
+      }[approval];
 
-      return run(() =>
-        projectApi.setComponentStatus(
-          sid(),
-          id,
-          status,
-          `Adviser decision: ${approval}`
-        )
+      if (!status) {
+        return fail("Select a valid review decision.");
+      }
+
+      const validation = validateReview({
+        component,
+        submissions: ws.submissions || [],
+        tasks: ws.tasks || [],
+        permissions,
+        status,
+        note,
+      });
+
+      if (validation) {
+        return fail(validation);
+      }
+
+      return run(
+        () =>
+          projectApi.setComponentStatus(
+            projectId,
+            id,
+            status,
+            String(note || "").trim()
+          ),
+        { projectId }
       );
     },
 
@@ -1038,14 +1116,7 @@ export function RemoteProjectProvider({ children }) {
       );
     },
 
-    setRevisionStatus: (id, status) =>
-      run(() =>
-        projectApi.setComponentStatus(
-          sid(),
-          id,
-          status
-        )
-      ),
+
 
     /* ========================================
        TASK ACTIONS
@@ -1572,19 +1643,6 @@ updateTask: (id, patch) => {
       size,
       componentId,
     }) => {
-      if (componentId && kind !== "reference") {
-        return run(() =>
-          projectApi.addSubmission(
-            sid(),
-            componentId,
-            {
-              reference: url || name,
-              notes: name,
-            }
-          )
-        );
-      }
-
       const file = {
         id: uid("x"),
         kind,

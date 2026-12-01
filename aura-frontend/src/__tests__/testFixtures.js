@@ -749,5 +749,65 @@ export function createTestFixtures() {
         : 0;
   }
 
+  // Synthetic submission records for test fixtures only.
+
+  for (const component of fixtures.components) {
+    if (component.status === "Pending") continue;
+
+    if (fixtures.submissions.some(
+      item =>
+        String(item.projectId) === String(component.projectId) &&
+        String(item.componentId) === String(component.id)
+    )) continue;
+
+    const reviewed = [
+      "Under Review",
+      "For Revision",
+      "Approved",
+    ].includes(component.status);
+
+    if (component.status === "Resubmitted") {
+      fixtures.submissions.push({
+        id: nextId(),
+        projectId: component.projectId,
+        componentId: component.id,
+        reference: "https://example.com/test-submission-v1",
+        notes: "Initial test submission",
+        version: 1,
+        status: "For Revision",
+        submittedById: TEST_USER.id,
+        submittedBy: TEST_USER.fullName,
+        submittedAt: date,
+        reviewedById: TEST_USER.id,
+        reviewedBy: TEST_USER.fullName,
+        reviewerName: null,
+        reviewSource: "EXTERNAL_ADVISER",
+        reviewNotes: "Seeded revision instructions",
+        reviewedAt: date,
+      });
+    }
+
+    fixtures.submissions.push({
+      id: nextId(),
+      projectId: component.projectId,
+      componentId: component.id,
+      reference: "https://example.com/test-submission",
+      notes: "Seeded academic submission",
+      version: component.status === "Resubmitted" ? 2 : 1,
+      status: component.status,
+      submittedById: TEST_USER.id,
+      submittedBy: TEST_USER.fullName,
+      submittedAt: date,
+      reviewedById: reviewed ? TEST_USER.id : null,
+      reviewedBy: reviewed ? TEST_USER.fullName : null,
+      reviewerName: null,
+      reviewSource: reviewed ? "EXTERNAL_ADVISER" : null,
+      reviewNotes: reviewed
+        ? "Seeded external adviser decision"
+        : null,
+      reviewedAt: reviewed ? date : null,
+    });
+  }
+
   return fixtures;
 }

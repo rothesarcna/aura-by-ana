@@ -562,7 +562,10 @@ public class ProjectSnapshot {
                 total - completed,
                 overdue,
                 ownedComponents,
-                completionRate
+                completionRate,
+                member.getUser() == null
+                        ? null
+                        : member.getUser().getRole()
         );
     }
 
