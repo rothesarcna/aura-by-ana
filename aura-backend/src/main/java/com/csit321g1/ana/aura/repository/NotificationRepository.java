@@ -15,7 +15,7 @@ public interface NotificationRepository
         extends JpaRepository<Notification, Long> {
 
     List<Notification>
-    findByUser_IdOrderByCreatedAtDesc(Long userId);
+    findByUser_IdOrderByCreatedAtDescIdDesc(Long userId);
 
     @Query("""
         select count(n) > 0

@@ -261,7 +261,7 @@ public class NotificationService {
     accessibleNotifications(Long userId) {
 
         return repo
-                .findByUser_IdOrderByCreatedAtDesc(
+                .findByUser_IdOrderByCreatedAtDescIdDesc(
                         userId
                 )
                 .stream()

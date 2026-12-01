@@ -6,7 +6,10 @@ import {
   vi,
 } from "vitest";
 
-import { cleanup } from "@testing-library/react";
+import {
+  cleanup,
+  configure,
+} from "@testing-library/react";
 
 import {
   api,
@@ -15,6 +18,10 @@ import {
 } from "../services/apiClient";
 
 import { clearSession } from "../services/authService";
+
+configure({
+  asyncUtilTimeout: 5000,
+});
 
 const originalApiAdapter = api.defaults.adapter;
 

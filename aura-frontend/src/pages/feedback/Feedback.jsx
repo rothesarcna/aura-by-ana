@@ -1521,12 +1521,19 @@ function Assistant() {
 
   const projectId = data.project?.id;
 
-  if (
-    !remote ||
-    !projectId ||
-    !permissions.canAccess
-  ) {
+  if (!permissions.canAccess) {
     return null;
+  }
+
+  if (!remote || !projectId) {
+    return (
+      <Card title="Feedback Assistant">
+        <p className="muted" role="status">
+          The AI assistant requires an active project
+          and a connection to the server.
+        </p>
+      </Card>
+    );
   }
 
   const selectedMode =
@@ -2591,6 +2598,8 @@ export default function Feedback({
         </div>
       )}
 
+      <Assistant key={data.project?.id} />
+
       <FilterBar
         value={f}
         onChange={setF}
@@ -2603,12 +2612,6 @@ export default function Feedback({
       />
 
       <FeedbackList items={shown} />
-
-      {view !== "clarifications" && (
-        <Assistant
-          key={data.project?.id}
-        />
-      )}
     </>
   );
 }

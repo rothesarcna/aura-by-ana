@@ -92,7 +92,7 @@ class NotificationLifecycleApiTests {
         notifications.flush();
 
         return notifications
-                .findByUser_IdOrderByCreatedAtDesc(
+                .findByUser_IdOrderByCreatedAtDescIdDesc(
                         user.getId()
                 )
                 .get(0);
@@ -300,6 +300,10 @@ class NotificationLifecycleApiTests {
                         "TASK_ASSIGNED",
                         "Task"
                 );
+
+        assertNotEquals(first.getId(), second.getId());
+        assertNotEquals(first.getId(), third.getId());
+        assertNotEquals(second.getId(), third.getId());
 
         assertEquals(
                 2,
