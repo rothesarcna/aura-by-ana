@@ -38,13 +38,31 @@ export function Stat({ label, value }) {
   );
 }
 
-export function ProgressBar({ value }) {
+export function ProgressBar({
+  value,
+  label = "Completion progress",
+}) {
+  const number = Number(value);
+
+  const progress = Number.isFinite(number)
+    ? Math.min(100, Math.max(0, number))
+    : 0;
+
   return (
-    <div className="progress" title={`${value}%`}>
-      <div style={{ width: `${value}%` }} />
+    <div
+      className="progress"
+      title={`${progress}%`}
+      role="progressbar"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={progress}
+    >
+      <div style={{ width: `${progress}%` }} />
     </div>
   );
 }
+
 
 export function Empty({ text = "Nothing here yet." }) {
   return <div className="empty">{text}</div>;

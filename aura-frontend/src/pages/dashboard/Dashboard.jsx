@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { GLOBAL_SIDEBAR, PROJECT_SIDEBAR, findSection } from "../../config/navigation";
+import { GLOBAL_SIDEBAR, PROJECT_SIDEBAR, findSection, getPageMeta } from "../../config/navigation";
 import { ProjectProvider, useProject } from "../../context/ProjectContext";
 import { useAuth } from "../../context/AuthContext";
 import { StatusBadge, formatDate } from "../../components/ui";
@@ -54,12 +54,29 @@ function Shell() {
     };
   }, [userMenu]);
 
+  // Allow keyboard users to dismiss mobile navigation.
+  useEffect(() => {
+    if (!menuOpen) return undefined;
+
+    const onKey = (event) => {
+      if (event.key === "Escape") {
+        setMenuOpen(false);
+      }
+    };
+
+    document.addEventListener("keydown", onKey);
+
+    return () => {
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [menuOpen]);
+
   const unread = data?.notifications
     ? data.notifications.filter((n) => !n.read && settings?.notify?.[n.category] !== false).length
     : 0;
 
   const unresolvedFeedback = (data?.feedback || []).filter(
-    (f) => f.status !== "Resolved" && f.status !== "Closed"
+    (f) => !f.archived && f.status !== "Resolved" && f.status !== "Closed"
   ).length;
   const badges = { unresolvedFeedback };
 
@@ -89,14 +106,16 @@ function Shell() {
   const sidebar = selectedProject ? PROJECT_SIDEBAR : GLOBAL_SIDEBAR;
 
   // Sub-tabs of the current page (hidden when a project page is opened without a project)
+  const pageMeta = getPageMeta(sectionId, viewId, Boolean(selectedProject));
+
   const subTabs =
-    section?.views?.length && !(section.scope === "project" && !selectedProject) ? section.views : null;
+    pageMeta?.tabs?.length ? pageMeta.tabs : null;
 
   const progress = selectedProject ? projectProgress(selectedProject) : 0;
 
   return (
     <div className={`dash ${settings?.compact ? "compact" : ""} ${collapsed ? "collapsed" : ""}`} data-theme={settings?.theme}>
-      <aside className={`sidebar ${menuOpen ? "open" : ""}`} aria-label="Navigation">
+      <aside className={`sidebar ${menuOpen ? "open" : ""}`} aria-label="Navigation" id="workspace-navigation">
         <Link to="/dashboard/overview" className="sidebar-brand" aria-label="AURA home">
           <img src={auraLogo} alt="AURA Logo" className="brand-logo" />
         </Link>
@@ -109,7 +128,7 @@ function Shell() {
                 const active = item.match(sectionId, viewId);
                 const count = item.badge ? badges[item.badge] : 0;
                 return (
-                  <NavLink
+                  <Link
                     key={item.label}
                     to={item.to}
                     className={`nav-head ${active ? "active" : ""}`}
@@ -118,7 +137,7 @@ function Shell() {
                     <Icon name={item.icon} size={20} />
                     <span className="nav-label">{item.label}</span>
                     {count > 0 && <span className="nav-badge">{count}</span>}
-                  </NavLink>
+                  </Link>
                 );
               })}
             </div>
@@ -142,6 +161,8 @@ function Shell() {
             className="hamburger"
             onClick={() => (window.innerWidth <= 900 ? setMenuOpen(true) : setCollapsed((c) => !c))}
             aria-label="Open menu"
+            aria-controls="workspace-navigation"
+            aria-expanded={menuOpen || !collapsed}
           >
             ☰
           </button>
