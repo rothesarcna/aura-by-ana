@@ -1,8 +1,10 @@
+
 import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { useProject } from "../../context/ProjectContext";
 import Icon from "../../components/Icons";
 import { STATUSES } from "../../data/mockData";
+
 import {
   CommitRow,
   Empty,
@@ -12,16 +14,20 @@ import {
   formatDate,
 } from "../../components/ui";
 
-/*
- * Overview.jsx = two screens in one file:
- *   1. HOME       (no project selected)  -> welcome banner, search/filter toolbar, project cards
- *   2. DASHBOARD  (a project is selected) -> banner, 6 stat tiles, components progress,
- *                                            upcoming deadlines, next actions, recent activity
- *
- * ONLY the layout (JSX + class names) lives here. All data and actions still come from
- * useProject(), so both the localStorage provider and the Spring Boot provider keep working.
- * The matching styles are in dashboard-additions.css (append to Dashboard.css).
- */
+import {
+  getProjectPermissions,
+} from "../../utils/projectPermissions";
+
+const EMPTY_FORM = {
+  title: "",
+  description: "",
+  subjectSection: "",
+  semester: "",
+  professor: "",
+  deadline: "",
+  members: "",
+  status: "Pending",
+};
 
 export default function Overview() {
   const {
@@ -29,199 +35,512 @@ export default function Overview() {
     user,
     selectedProject,
     setSelectedProject,
-    projects: projectsList,
+    projects: projectsList = [],
     projectProgress,
     actions,
+    error,
+    clearError,
   } = useProject();
 
-  // Local state for search and filters
+  /* ==========================================
+     SEARCH AND FILTERS
+  ========================================== */
+
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("All");
-  const [typeFilter, setTypeFilter] = useState("All");
+  const [statusFilter, setStatusFilter] =
+    useState("All");
+  const [typeFilter, setTypeFilter] =
+    useState("All");
 
-  // Options dropdown state (3-dots menu)
-  const [openMenuId, setOpenMenuId] = useState(null);
+  const [openMenuId, setOpenMenuId] =
+    useState(null);
 
-  // Modal State (Used for both Add & Edit modes)
-  const [showModal, setShowModal] = useState(false);
-  const [editingProject, setEditingProject] = useState(null); // null = Add, object = Edit
+  /* ==========================================
+     PROJECT FORM STATE
+  ========================================== */
 
-  // Form Fields State
-  const [newTitle, setNewTitle] = useState("");
-  const [newDesc, setNewDesc] = useState("");
-  const [newSubSec, setNewSubSec] = useState("");
-  const [newSem, setNewSem] = useState("");
-  const [newProf, setNewProf] = useState("");
-  const [newDeadline, setNewDeadline] = useState("");
-  const [newMembers, setNewMembers] = useState("");
-  const [newStatus, setNewStatus] = useState("Pending");
+  const [showModal, setShowModal] =
+    useState(false);
 
-  // Close 3-dots dropdown when clicking outside
-  useEffect(() => {
-    const handleOutsideClick = () => setOpenMenuId(null);
-    window.addEventListener("click", handleOutsideClick);
-    return () => window.removeEventListener("click", handleOutsideClick);
-  }, []);
+  const [editingProject, setEditingProject] =
+    useState(null);
 
-  /* ---------- Options Menu Handlers ---------- */
-  const toggleMenu = (e, projId) => {
-    e.stopPropagation();
-    setOpenMenuId(openMenuId === projId ? null : projId);
-  };
-
-  const handleOpenAddModal = () => {
-    setEditingProject(null);
-    setNewTitle("");
-    setNewDesc("");
-    setNewSubSec("");
-    setNewSem("");
-    setNewProf("");
-    setNewDeadline("");
-    setNewMembers("");
-    setNewStatus("Pending");
-    setShowModal(true);
-  };
-
-  const handleOpenEditModal = (e, proj) => {
-    e.stopPropagation();
-    setOpenMenuId(null);
-    setEditingProject(proj);
-    setNewTitle(proj.title || "");
-    setNewDesc(proj.description || "");
-    setNewSubSec(proj.subjectSection || "");
-    setNewSem(proj.semester || "");
-    setNewProf(proj.professor || "");
-    setNewDeadline(proj.deadline || "");
-    setNewMembers(proj.members ? proj.members.join(", ") : "");
-    setNewStatus(proj.status || "Pending");
-    setShowModal(true);
-  };
-
-  const handleDeleteProject = (e, projId) => {
-    e.stopPropagation();
-    setOpenMenuId(null);
-    if (window.confirm("Are you sure you want to delete this project?")) {
-      actions.deleteProject(projId);
-    }
-  };
-
-  /* ---------- Modal Form Submit ---------- */
-  const handleSaveProject = (e) => {
-    e.preventDefault();
-    if (!newTitle.trim()) return;
-
-    const fields = {
-      title: newTitle.trim(),
-      status: newStatus,
-      description: newDesc.trim(),
-      semester: newSem.trim(),
-      subjectSection: newSubSec.trim(),
-      professor: newProf.trim(),
-      deadline: newDeadline,
-      members: newMembers
-        .split(",")
-        .map((m) => m.trim())
-        .filter(Boolean),
-    };
-
-    if (editingProject) {
-      actions.updateProject(editingProject.id, fields);
-    } else {
-      actions.addProject(fields);
-    }
-
-    setShowModal(false);
-  };
-
-  /* ---------- Filter Logic ---------- */
-  const filteredProjects = projectsList.filter((p) => {
-    const q = search.toLowerCase();
-    const matchesSearch =
-      (p.title || "").toLowerCase().includes(q) ||
-      (p.description || "").toLowerCase().includes(q) ||
-      (p.subjectSection || "").toLowerCase().includes(q);
-    const matchesStatus = statusFilter === "All" || p.status === statusFilter;
-    const matchesType = typeFilter === "All" || p.type === typeFilter;
-    return matchesSearch && matchesStatus && matchesType;
+  const [form, setForm] = useState({
+    ...EMPTY_FORM,
   });
 
-  // project types only exist for projects saved on the server, so the filter appears only when there are some
-  const projectTypes = [...new Set(projectsList.map((p) => p.type).filter(Boolean))];
-  const hasFilters = search !== "" || statusFilter !== "All" || typeFilter !== "All";
+  const [formError, setFormError] =
+    useState("");
+
+  const [saving, setSaving] = useState(false);
+
+  const [deletingId, setDeletingId] =
+    useState(null);
+
+  const setField = (key) => (event) => {
+    setForm((previous) => ({
+      ...previous,
+      [key]: event.target.value,
+    }));
+
+    setFormError("");
+    clearError?.();
+  };
+
+  /* ==========================================
+     PROJECT PERMISSIONS
+  ========================================== */
+
+  const isProjectOwner = (project) =>
+    Boolean(
+      user?.id != null &&
+      project?.ownerId != null &&
+      String(project.ownerId) === String(user.id)
+    );
+
+  const permissions = getProjectPermissions(
+    user,
+    selectedProject,
+    data.members || []
+  );
+
+  /* ==========================================
+     DROPDOWN MANAGEMENT
+  ========================================== */
+
+  useEffect(() => {
+    const handleOutsideClick = () =>
+      setOpenMenuId(null);
+
+    window.addEventListener(
+      "click",
+      handleOutsideClick
+    );
+
+    return () =>
+      window.removeEventListener(
+        "click",
+        handleOutsideClick
+      );
+  }, []);
+
+  const toggleMenu = (event, projectId) => {
+    event.stopPropagation();
+
+    setOpenMenuId((current) =>
+      current === projectId ? null : projectId
+    );
+  };
+
+  /* ==========================================
+     OPEN CREATE PROJECT FORM
+  ========================================== */
+
+  const handleOpenAddModal = () => {
+    if (saving) return;
+
+    clearError?.();
+    setFormError("");
+    setEditingProject(null);
+    setForm({ ...EMPTY_FORM });
+    setOpenMenuId(null);
+    setShowModal(true);
+  };
+
+  /* ==========================================
+     OPEN EDIT PROJECT FORM
+  ========================================== */
+
+  const handleOpenEditModal = (
+    event,
+    project
+  ) => {
+    event.stopPropagation();
+
+    if (!isProjectOwner(project) || saving) {
+      return;
+    }
+
+    clearError?.();
+    setFormError("");
+    setOpenMenuId(null);
+    setEditingProject(project);
+
+    setForm({
+      title: project.title || "",
+      description: project.description || "",
+      subjectSection:
+        project.subjectSection || "",
+      semester: project.semester || "",
+      professor: project.professor || "",
+      deadline: project.deadline || "",
+      status: project.status || "Pending",
+
+      // Membership is managed separately.
+      members: "",
+    });
+
+    setShowModal(true);
+  };
+
+  const closeModal = () => {
+    if (saving) return;
+
+    setShowModal(false);
+    setEditingProject(null);
+    setFormError("");
+    clearError?.();
+  };
+
+  /* ==========================================
+     ARCHIVE PROJECT
+  ========================================== */
+
+  const handleDeleteProject = async (
+    event,
+    project
+  ) => {
+    event.stopPropagation();
+
+    setOpenMenuId(null);
+
+    if (
+      !isProjectOwner(project) ||
+      deletingId !== null
+    ) {
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Archive "${project.title}"? ` +
+      "It will no longer appear in your active projects."
+    );
+
+    if (!confirmed) return;
+
+    setDeletingId(project.id);
+    clearError?.();
+
+    try {
+      await actions.deleteProject(project.id);
+    } catch {
+      setFormError(
+        "Could not archive the project. Please try again."
+      );
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  /* ==========================================
+     CREATE OR UPDATE PROJECT
+  ========================================== */
+
+  const handleSaveProject = async (event) => {
+    event.preventDefault();
+
+    if (saving) return;
+
+    setFormError("");
+    clearError?.();
+
+    const title = form.title.trim();
+    const subjectSection =
+      form.subjectSection.trim();
+
+    if (!title) {
+      setFormError("Project title is required.");
+      return;
+    }
+
+    if (!subjectSection) {
+      setFormError(
+        "Subject and section are required."
+      );
+      return;
+    }
+
+    if (
+      editingProject &&
+      !isProjectOwner(editingProject)
+    ) {
+      setFormError(
+        "Only the project owner can edit this project."
+      );
+      return;
+    }
+
+    const fields = {
+      title,
+      status: form.status,
+      description: form.description.trim(),
+      semester: form.semester.trim(),
+      subjectSection,
+      professor: form.professor.trim(),
+      deadline: form.deadline || null,
+    };
+
+    // Initial members are registered email
+    // addresses, never manually entered names.
+    if (!editingProject) {
+      const ownerEmail = String(
+        user?.email || ""
+      )
+        .trim()
+        .toLowerCase();
+
+      const emails = [
+        ...new Set(
+          form.members
+            .split(/[,;\n]+/)
+            .map((email) =>
+              email.trim().toLowerCase()
+            )
+            .filter(Boolean)
+        ),
+      ];
+
+      const invalidEmail = emails.find(
+        (email) =>
+          !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(
+            email
+          ) || email.length > 200
+      );
+
+      if (invalidEmail) {
+        setFormError(
+          `"${invalidEmail}" is not a valid email address.`
+        );
+        return;
+      }
+
+      // The backend creates the owner
+      // membership automatically.
+      fields.members = emails.filter(
+        (email) => email !== ownerEmail
+      );
+    }
+
+    setSaving(true);
+
+    try {
+      const result = editingProject
+        ? await actions.updateProject(
+            editingProject.id,
+            fields
+          )
+        : await actions.addProject(fields);
+
+      if (result === null || result === false) {
+        setFormError(
+          "The project could not be saved. Check the error message and try again."
+        );
+
+        return;
+      }
+
+      // Close only after a successful save.
+      setShowModal(false);
+      setEditingProject(null);
+      setForm({ ...EMPTY_FORM });
+      setFormError("");
+    } catch {
+      setFormError(
+        "Unable to save the project. Please try again."
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  /* ==========================================
+     PROJECT FILTERING
+  ========================================== */
+
+  const filteredProjects = projectsList.filter(
+    (project) => {
+      const query = search.trim().toLowerCase();
+
+      const matchesSearch =
+        (project.title || "")
+          .toLowerCase()
+          .includes(query) ||
+        (project.description || "")
+          .toLowerCase()
+          .includes(query) ||
+        (project.subjectSection || "")
+          .toLowerCase()
+          .includes(query);
+
+      const matchesStatus =
+        statusFilter === "All" ||
+        project.status === statusFilter;
+
+      const matchesType =
+        typeFilter === "All" ||
+        project.type === typeFilter;
+
+      return (
+        matchesSearch &&
+        matchesStatus &&
+        matchesType
+      );
+    }
+  );
+
+  const projectTypes = [
+    ...new Set(
+      projectsList
+        .map((project) => project.type)
+        .filter(Boolean)
+    ),
+  ];
+
+  const hasFilters =
+    search !== "" ||
+    statusFilter !== "All" ||
+    typeFilter !== "All";
+
   const clearFilters = () => {
     setSearch("");
     setStatusFilter("All");
     setTypeFilter("All");
   };
 
-  /* ========================================================================= */
-  /* VIEW 1: HOME  (My Projects)                                               */
-  /* ========================================================================= */
+  /* ==========================================
+     VIEW 1: MY PROJECTS
+  ========================================== */
+
   if (!selectedProject) {
-    const firstName = (user?.fullName || "").split(" ")[0];
+    const firstName = (user?.fullName || "")
+      .trim()
+      .split(/\s+/)[0];
 
     return (
       <div className="projects-dashboard-page">
+
         {/* Welcome banner */}
+
         <div className="hero">
           <div className="hero-text">
             <div className="eyebrow">
-              <Icon name="sparkle" size={16} /> Academic Dashboard
+              <Icon name="sparkle" size={16} />
+              Academic Dashboard
             </div>
+
             <h1>
-              Welcome back{firstName ? `, ${firstName}!` : "!"} <span aria-hidden="true">👋</span>
+              Welcome back
+              {firstName ? `, ${firstName}!` : "!"}
+              {" "}
+              <span aria-hidden="true">
+                👋
+              </span>
             </h1>
+
             <p>
-              Track instructor feedback, manage academic revisions, and organize your chapters
-              seamlessly.
+              Track instructor feedback, manage
+              academic revisions, and organize
+              your chapters seamlessly.
             </p>
           </div>
-          <button className="btn btn-with-icon" onClick={handleOpenAddModal}>
+
+          <button
+            type="button"
+            className="btn btn-with-icon"
+            onClick={handleOpenAddModal}
+          >
             <Icon name="plus" size={18} />
             <span>Create New Project</span>
           </button>
         </div>
 
-        {/* Section title + count */}
+        {/* Request errors */}
+
+        {!showModal && (error || formError) && (
+          <div
+            className="alert error"
+            role="alert"
+          >
+            {error || formError}
+          </div>
+        )}
+
+        {/* Section title and filters */}
+
         <div className="section-head">
           <div>
             <div className="section-title">
               <h2>My Projects</h2>
-              <span className="pill">{projectsList.length} Projects</span>
+
+              <span className="pill">
+                {projectsList.length} Projects
+              </span>
             </div>
-            <p className="muted">Manage your thesis, capstone, and research assignments</p>
+
+            <p className="muted">
+              Manage your thesis, capstone,
+              and research assignments
+            </p>
           </div>
 
-          {/* Toolbar: Search + Filters */}
           <div className="toolbar-inline">
             <div className="search-field">
               <Icon name="search" size={18} />
+
               <input
                 type="text"
                 placeholder="Search projects..."
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(event) =>
+                  setSearch(event.target.value)
+                }
                 aria-label="Search projects"
               />
             </div>
+
             <select
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
+              onChange={(event) =>
+                setStatusFilter(
+                  event.target.value
+                )
+              }
               aria-label="Filter by status"
             >
-              <option value="All">All Statuses</option>
-              {STATUSES.map((st) => (
-                <option key={st} value={st}>
-                  {st}
+              <option value="All">
+                All Statuses
+              </option>
+
+              {STATUSES.map((status) => (
+                <option
+                  key={status}
+                  value={status}
+                >
+                  {status}
                 </option>
               ))}
             </select>
+
             {projectTypes.length > 0 && (
-              <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} aria-label="Filter by type">
-                <option value="All">All Types</option>
-                {projectTypes.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
+              <select
+                value={typeFilter}
+                onChange={(event) =>
+                  setTypeFilter(
+                    event.target.value
+                  )
+                }
+                aria-label="Filter by type"
+              >
+                <option value="All">
+                  All Types
+                </option>
+
+                {projectTypes.map((type) => (
+                  <option
+                    key={type}
+                    value={type}
+                  >
+                    {type}
                   </option>
                 ))}
               </select>
@@ -229,110 +548,228 @@ export default function Overview() {
           </div>
         </div>
 
-        {/* Pop-up Form Modal (Add / Edit) */}
+        {/* Create and edit project modal */}
+
         {showModal && (
-          <div className="modal-backdrop" onClick={() => setShowModal(false)}>
-            <div className="card modal-card" onClick={(e) => e.stopPropagation()}>
+          <div
+            className="modal-backdrop"
+            onClick={closeModal}
+          >
+            <div
+              className="card modal-card"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="project-modal-title"
+              onClick={(event) =>
+                event.stopPropagation()
+              }
+            >
               <div className="card-head">
-                <h3>{editingProject ? "Edit Project" : "Add New Project"}</h3>
+                <h3 id="project-modal-title">
+                  {editingProject
+                    ? "Edit Project"
+                    : "Add New Project"}
+                </h3>
+
                 <button
                   type="button"
                   className="btn ghost small danger"
-                  onClick={() => setShowModal(false)}
+                  onClick={closeModal}
+                  disabled={saving}
+                  aria-label="Close project form"
                 >
                   ✕
                 </button>
               </div>
 
-              <form className="form row" onSubmit={handleSaveProject}>
+              {(error || formError) && (
+                <div
+                  className="alert error"
+                  role="alert"
+                >
+                  {error || formError}
+                </div>
+              )}
+
+              <form
+                className="form row"
+                onSubmit={handleSaveProject}
+              >
                 <label className="full">
                   Project Title *
+
                   <input
                     type="text"
                     required
+                    maxLength={200}
                     placeholder="e.g. Campus Shuttle Tracker"
-                    value={newTitle}
-                    onChange={(e) => setNewTitle(e.target.value)}
+                    value={form.title}
+                    onChange={setField("title")}
+                    disabled={saving}
                   />
                 </label>
 
                 <label>
                   Subject – Section *
+
                   <input
                     type="text"
                     required
+                    maxLength={100}
                     placeholder="e.g. IT 412 - CS4A"
-                    value={newSubSec}
-                    onChange={(e) => setNewSubSec(e.target.value)}
+                    value={form.subjectSection}
+                    onChange={setField(
+                      "subjectSection"
+                    )}
+                    disabled={saving}
                   />
                 </label>
 
                 <label>
                   Semester (optional)
+
                   <input
                     type="text"
+                    maxLength={100}
                     placeholder="e.g. 1st Semester 2026-2027"
-                    value={newSem}
-                    onChange={(e) => setNewSem(e.target.value)}
+                    value={form.semester}
+                    onChange={setField("semester")}
+                    disabled={saving}
                   />
                 </label>
 
                 <label>
                   Professor (optional)
+
                   <input
                     type="text"
+                    maxLength={150}
                     placeholder="e.g. Dr. Maria Santos"
-                    value={newProf}
-                    onChange={(e) => setNewProf(e.target.value)}
+                    value={form.professor}
+                    onChange={setField("professor")}
+                    disabled={saving}
                   />
                 </label>
 
                 <label>
                   Deadline
+
                   <input
                     type="date"
-                    value={newDeadline}
-                    onChange={(e) => setNewDeadline(e.target.value)}
+                    value={form.deadline}
+                    onChange={setField("deadline")}
+                    disabled={saving}
                   />
                 </label>
 
                 <label>
                   Status
-                  <select value={newStatus} onChange={(e) => setNewStatus(e.target.value)}>
-                    {STATUSES.map((st) => (
-                      <option key={st} value={st}>
-                        {st}
+
+                  <select
+                    value={form.status}
+                    onChange={setField("status")}
+                    disabled={saving}
+                  >
+                    {STATUSES.map((status) => (
+                      <option
+                        key={status}
+                        value={status}
+                      >
+                        {status}
                       </option>
                     ))}
                   </select>
                 </label>
 
-                <label className="full">
-                  Members (comma-separated)
-                  <input
-                    type="text"
-                    placeholder="Ana Reyes, Marco Diaz, Ken Tan"
-                    value={newMembers}
-                    onChange={(e) => setNewMembers(e.target.value)}
-                  />
-                </label>
+                {/* Initial registered members */}
+
+                {!editingProject ? (
+                  <label className="full">
+                    Member Emails (optional)
+
+                    <textarea
+                      rows={2}
+                      placeholder="member1@email.com, member2@email.com"
+                      value={form.members}
+                      onChange={setField("members")}
+                      disabled={saving}
+                    />
+
+                    <small className="muted">
+                      Enter the registered AURA
+                      email addresses of your
+                      groupmates, separated by
+                      commas or new lines.
+                      You are automatically added
+                      as the project owner.
+                    </small>
+
+                    <small className="muted">
+                      You can also add members later
+                      through Team Members.
+                    </small>
+                  </label>
+                ) : (
+                  <div className="full">
+                    <strong>
+                      Project Members
+                    </strong>
+
+                    <p className="muted">
+                      {(
+                        editingProject.members || []
+                      ).join(", ") ||
+                        "No members to display."}
+                    </p>
+
+                    <small className="muted">
+                      Manage member accounts, roles,
+                      and responsibilities in the
+                      Team Members workspace.
+                    </small>
+                  </div>
+                )}
 
                 <label className="full">
                   Description
+
                   <textarea
-                    rows="3"
+                    rows={3}
+                    maxLength={5000}
                     placeholder="Short summary or overview of the project..."
-                    value={newDesc}
-                    onChange={(e) => setNewDesc(e.target.value)}
+                    value={form.description}
+                    onChange={setField(
+                      "description"
+                    )}
+                    disabled={saving}
                   />
                 </label>
 
-                <div className="btn-row full" style={{ justifyContent: "flex-end" }}>
-                  <button type="button" className="btn ghost" onClick={() => setShowModal(false)}>
+                <div
+                  className="btn-row full"
+                  style={{
+                    justifyContent: "flex-end",
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    onClick={closeModal}
+                    disabled={saving}
+                  >
                     Cancel
                   </button>
-                  <button type="submit" className="btn">
-                    {editingProject ? "Update Project" : "Create Project"}
+
+                  <button
+                    type="submit"
+                    className="btn"
+                    disabled={saving}
+                  >
+                    {saving
+                      ? "Saving..."
+                      : editingProject
+                        ? "Update Project"
+                        : "Create Project"}
                   </button>
                 </div>
               </form>
@@ -340,7 +777,8 @@ export default function Overview() {
           </div>
         )}
 
-        {/* Project cards grid */}
+        {/* Empty project collection */}
+
         {filteredProjects.length === 0 ? (
           <div className="card empty-state">
             <Empty
@@ -350,101 +788,268 @@ export default function Overview() {
                   : "No projects match your search or filters."
               }
             />
-            <div className="btn-row" style={{ justifyContent: "center" }}>
+
+            <div
+              className="btn-row"
+              style={{
+                justifyContent: "center",
+              }}
+            >
               {hasFilters && (
-                <button type="button" className="btn ghost" onClick={clearFilters}>
+                <button
+                  type="button"
+                  className="btn ghost"
+                  onClick={clearFilters}
+                >
                   Clear filters
                 </button>
               )}
+
               {projectsList.length === 0 && (
-                <button type="button" className="btn btn-with-icon" onClick={handleOpenAddModal}>
+                <button
+                  type="button"
+                  className="btn btn-with-icon"
+                  onClick={handleOpenAddModal}
+                >
                   <Icon name="plus" size={18} />
-                  <span>Create your first project</span>
+
+                  <span>
+                    Create your first project
+                  </span>
                 </button>
               )}
             </div>
           </div>
         ) : (
           <div className="project-grid">
-            {filteredProjects.map((p) => {
-              const progress = projectProgress(p);
-              const memberCount = (p.members || []).length;
+            {filteredProjects.map((project) => {
+              const progress =
+                projectProgress(project);
+
+              const memberships =
+                project.memberships || [];
+
+              const memberCount =
+                memberships.length ||
+                (project.members || []).length;
+
+              const registeredCount =
+                memberships.filter(
+                  (member) =>
+                    member.registered &&
+                    member.active !== false
+                ).length;
+
+              const owner =
+                isProjectOwner(project);
+
+              const currentMembership =
+                memberships.find(
+                  (member) =>
+                    member.userId &&
+                    String(member.userId) ===
+                      String(user?.id)
+                );
+
+              const deleting =
+                deletingId === project.id;
 
               return (
                 <div
-                  key={p.id}
+                  key={project.id}
                   className="card project-card"
-                  onClick={() => setSelectedProject(p)}
+                  onClick={() => {
+                    if (!deleting) {
+                      setSelectedProject(project);
+                    }
+                  }}
                 >
                   <div>
-                    {/* Top row: type / subject chip, status badge */}
                     <div className="pc-top">
-                      <span className="chip-soft">{p.type || p.subjectSection || "Project"}</span>
-                      <StatusBadge status={p.status} />
+                      <span className="chip-soft">
+                        {project.type ||
+                          project.subjectSection ||
+                          "Project"}
+                      </span>
+
+                      <StatusBadge
+                        status={project.status}
+                      />
                     </div>
 
-                    <h3 className="pc-title" title={p.title}>{p.title}</h3>
-                    <p className="muted pc-desc">{p.description || "No description yet."}</p>
-                    {(p.subjectSection || p.professor) && (
+                    <h3
+                      className="pc-title"
+                      title={project.title}
+                    >
+                      {project.title}
+                    </h3>
+
+                    <p className="muted pc-desc">
+                      {project.description ||
+                        "No description yet."}
+                    </p>
+
+                    {(project.subjectSection ||
+                      project.professor) && (
                       <p className="pc-meta muted">
-                        {[p.subjectSection, p.professor].filter(Boolean).join(" • ")}
+                        {[
+                          project.subjectSection,
+                          project.professor,
+                        ]
+                          .filter(Boolean)
+                          .join(" • ")}
                       </p>
                     )}
+
+                    <p className="pc-meta muted">
+                      {owner
+                        ? "Project Owner"
+                        : currentMembership?.role ||
+                          "Project Member"}
+                    </p>
                   </div>
 
                   <div>
                     <div className="pc-progress-label">
-                      <span className="muted">Overall Progress</span>
-                      <strong>{progress}%</strong>
+                      <span className="muted">
+                        Overall Progress
+                      </span>
+
+                      <strong>
+                        {progress}%
+                      </strong>
                     </div>
+
                     <ProgressBar value={progress} />
 
                     <div className="pc-footer">
                       <span>
-                        <Icon name="calendar" size={15} /> Due: {p.deadline ? formatDate(p.deadline) : "—"}
+                        <Icon
+                          name="calendar"
+                          size={15}
+                        />
+
+                        {" "}Due:{" "}
+
+                        {project.deadline
+                          ? formatDate(
+                              project.deadline
+                            )
+                          : "—"}
                       </span>
-                      <span>
-                        <Icon name="users" size={15} /> {memberCount} member{memberCount === 1 ? "" : "s"}
+
+                      <span
+                        title={
+                          memberships.length
+                            ? `${registeredCount} registered member(s) out of ${memberCount}`
+                            : `${memberCount} member(s)`
+                        }
+                      >
+                        <Icon
+                          name="users"
+                          size={15}
+                        />
+
+                        {" "}{memberCount}{" "}
+
+                        {memberCount === 1
+                          ? "member"
+                          : "members"}
                       </span>
                     </div>
 
-                    <div className="pc-actions" onClick={(e) => e.stopPropagation()}>
+                    <div
+                      className="pc-actions"
+                      onClick={(event) =>
+                        event.stopPropagation()
+                      }
+                    >
                       <button
                         type="button"
                         className="btn ghost open-btn btn-with-icon"
-                        onClick={() => setSelectedProject(p)}
+                        onClick={() =>
+                          setSelectedProject(
+                            project
+                          )
+                        }
+                        disabled={deleting}
                       >
-                        <Icon name="folder" size={18} />
+                        <Icon
+                          name="folder"
+                          size={18}
+                        />
+
                         <span>Open Project</span>
                       </button>
-                      <div className="menu-wrap">
-                        <button
-                          type="button"
-                          className="icon-btn outlined"
-                          onClick={(e) => toggleMenu(e, p.id)}
-                          aria-label="Project Options"
-                          aria-haspopup="menu"
-                          aria-expanded={openMenuId === p.id}
-                        >
-                          <Icon name="dots" size={18} />
-                        </button>
 
-                        {openMenuId === p.id && (
-                          <div className="menu" role="menu" onClick={(e) => e.stopPropagation()}>
-                            <button type="button" role="menuitem" onClick={(e) => handleOpenEditModal(e, p)}>
-                              Edit Project
-                            </button>
-                            <button
-                              type="button"
-                              role="menuitem"
-                              className="danger"
-                              onClick={(e) => handleDeleteProject(e, p.id)}
+                      {/* Owner-only options */}
+
+                      {owner && (
+                        <div className="menu-wrap">
+                          <button
+                            type="button"
+                            className="icon-btn outlined"
+                            onClick={(event) =>
+                              toggleMenu(
+                                event,
+                                project.id
+                              )
+                            }
+                            aria-label="Project Options"
+                            aria-haspopup="menu"
+                            aria-expanded={
+                              openMenuId ===
+                              project.id
+                            }
+                            disabled={deleting}
+                          >
+                            <Icon
+                              name="dots"
+                              size={18}
+                            />
+                          </button>
+
+                          {openMenuId ===
+                            project.id && (
+                            <div
+                              className="menu"
+                              role="menu"
+                              onClick={(event) =>
+                                event.stopPropagation()
+                              }
                             >
-                              Delete Project
-                            </button>
-                          </div>
-                        )}
-                      </div>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={(event) =>
+                                  handleOpenEditModal(
+                                    event,
+                                    project
+                                  )
+                                }
+                              >
+                                Edit Project
+                              </button>
+
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className="danger"
+                                onClick={(event) =>
+                                  handleDeleteProject(
+                                    event,
+                                    project
+                                  )
+                                }
+                              >
+                                {deleting
+                                  ? "Archiving..."
+                                  : "Delete Project"}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -456,131 +1061,301 @@ export default function Overview() {
     );
   }
 
-  /* ========================================================================= */
-  /* VIEW 2: PROJECT DASHBOARD                                                 */
-  /* ========================================================================= */
-  const { components = [], history = [], revisions = [], feedback = [], tasks = [] } = data || {};
+  /* ==========================================
+     VIEW 2: PROJECT DASHBOARD
+  ========================================== */
 
-  const overall = components.length
-    ? Math.round(components.reduce((s, c) => s + (c.progress || 0), 0) / components.length)
-    : 0;
+  const {
+    components = [],
+    history = [],
+    revisions = [],
+    feedback = [],
+    tasks = [],
+  } = data;
 
-  const approvedCount = components.filter((c) => c.status === "Approved").length;
-  const pendingTasks = tasks.filter((t) => t.status !== "Done").length;
-  const completedTasks = tasks.filter((t) => t.status === "Done").length;
-  const unresolvedFeedbackCount = feedback.filter(
-    (f) => f.status !== "Resolved" && f.status !== "Closed"
+  // Use the backend-authoritative project progress.
+  const overall =
+    projectProgress(selectedProject);
+
+  const approvedCount = components.filter(
+    (component) =>
+      component.status === "Approved"
   ).length;
-  const pendingClarificationsCount = feedback.filter(
-    (f) => f.type === "clarification" && f.status === "Open"
+
+  const pendingTasks = tasks.filter(
+    (task) => task.status !== "Done"
   ).length;
+
+  const completedTasks = tasks.filter(
+    (task) => task.status === "Done"
+  ).length;
+
+  const unresolvedFeedbackCount =
+    feedback.filter(
+      (item) => item.status === "Open"
+    ).length;
+
+  const pendingClarificationsCount =
+    feedback.filter(
+      (item) =>
+        item.type === "clarification" &&
+        item.status === "Open"
+    ).length;
+
+  /* ==========================================
+     DEADLINES
+  ========================================== */
 
   const upcoming = components
-    .filter((c) => c.status !== "Approved" && c.due)
-    .sort((a, b) => a.due.localeCompare(b.due));
+    .filter(
+      (component) =>
+        component.status !== "Approved" &&
+        component.due
+    )
+    .sort((a, b) =>
+      a.due.localeCompare(b.due)
+    );
 
-  // open feedback that no one has turned into a next action yet
+  /* ==========================================
+     NEXT REQUIRED ACTIONS
+  ========================================== */
+
   const unlinkedFeedback = feedback.filter(
-    (f) => f.type === "feedback" && f.status === "Open" && !tasks.some((t) => t.feedbackId === f.id)
+    (item) =>
+      item.type === "feedback" &&
+      item.status === "Open" &&
+      !tasks.some(
+        (task) => task.feedbackId === item.id
+      )
   );
 
   const pendingActions = [
-    ...unlinkedFeedback.map((f) => ({
-      id: `fb-new-${f.id}`,
-      text: `Turn into a next action: ${f.text.length > 70 ? `${f.text.slice(0, 70)}…` : f.text}`,
-      to: `/dashboard/feedback/details?id=${f.id}`,
+    ...unlinkedFeedback.map((item) => ({
+      id: `fb-new-${item.id}`,
+
+      text: `Turn into a next action: ${
+        item.text.length > 70
+          ? `${item.text.slice(0, 70)}…`
+          : item.text
+      }`,
+
+      to: `/dashboard/feedback/details?id=${item.id}`,
     })),
+
     ...revisions
-      .filter((r) => r.status === "For Revision")
-      .map((r) => ({
-        id: `rev-fr-${r.id}`,
-        text: `Finish ${r.tasks ? r.tasks.filter((t) => !t.done).length : 0} revision task(s) for "${r.title}"`,
+      .filter(
+        (revision) =>
+          revision.status === "For Revision"
+      )
+      .map((revision) => ({
+        id: `rev-fr-${revision.id}`,
+
+        text: `Finish ${
+          (revision.tasks || []).filter(
+            (task) => !task.done
+          ).length
+        } revision task(s) for "${revision.title}"`,
+
         to: "/dashboard/revisions/for-revision",
       })),
+
     ...revisions
-      .filter((r) => r.status === "Pending")
-      .map((r) => ({
-        id: `rev-p-${r.id}`,
-        text: `Submit "${r.title}"`,
+      .filter(
+        (revision) =>
+          revision.status === "Pending"
+      )
+      .map((revision) => ({
+        id: `rev-p-${revision.id}`,
+        text: `Submit "${revision.title}"`,
         to: "/dashboard/revisions/pending",
       })),
+
     ...feedback
-      .filter((f) => f.type === "clarification" && f.status === "Open")
-      .map((f) => ({
-        id: `fb-${f.id}`,
-        text: `Clarification waiting: ${f.text}`,
-        to: `/dashboard/feedback/details?id=${f.id}`,
+      .filter(
+        (item) =>
+          item.type === "clarification" &&
+          item.status === "Open"
+      )
+      .map((item) => ({
+        id: `fb-${item.id}`,
+        text: `Clarification waiting: ${item.text}`,
+        to: `/dashboard/feedback/details?id=${item.id}`,
       })),
   ];
 
+  /* ==========================================
+     DASHBOARD STATISTICS
+  ========================================== */
+
   const statTiles = [
-    { label: "Components", value: components.length, sub: "Total", tone: "primary" },
+    {
+      label: "Components",
+      value: components.length,
+      sub: "Total",
+      tone: "primary",
+    },
+
     {
       label: "Approved",
       value: approvedCount,
-      sub: `${components.length ? Math.round((approvedCount / components.length) * 100) : 0}% Complete`,
+
+      sub: `${
+        components.length
+          ? Math.round(
+              (approvedCount /
+                components.length) *
+                100
+            )
+          : 0
+      }% Complete`,
+
       tone: "good",
     },
-    { label: "Pending Tasks", value: pendingTasks, sub: "Action Required", tone: "warn" },
-    { label: "Completed Tasks", value: completedTasks, sub: "Finished", tone: "good" },
-    { label: "Unresolved Feedback", value: unresolvedFeedbackCount, sub: "Needs Revision", tone: "bad" },
-    { label: "Clarifications", value: pendingClarificationsCount, sub: "Awaiting Reply", tone: "info" },
+
+    {
+      label: "Pending Tasks",
+      value: pendingTasks,
+      sub: "Action Required",
+      tone: "warn",
+    },
+
+    {
+      label: "Completed Tasks",
+      value: completedTasks,
+      sub: "Finished",
+      tone: "good",
+    },
+
+    {
+      label: "Unresolved Feedback",
+      value: unresolvedFeedbackCount,
+      sub: "Needs Revision",
+      tone: "bad",
+    },
+
+    {
+      label: "Clarifications",
+      value: pendingClarificationsCount,
+      sub: "Awaiting Reply",
+      tone: "info",
+    },
   ];
 
   return (
     <div className="dashboard-page">
-      {/* Banner */}
+
+      {/* Project banner */}
+
       <div className="hero">
         <div className="hero-text">
-          <div className="eyebrow">Project Workspace</div>
+          <div className="eyebrow">
+            Project Workspace
+          </div>
+
           <h1>{selectedProject.title}</h1>
+
           <p>
-            {selectedProject.subjectSection}
-            {selectedProject.professor ? ` • ${selectedProject.professor}` : ""}
+            {[
+              selectedProject.subjectSection,
+              selectedProject.professor,
+            ]
+              .filter(Boolean)
+              .join(" • ")}
           </p>
-          {selectedProject.description && <p>{selectedProject.description}</p>}
+
+          {selectedProject.description && (
+            <p>
+              {selectedProject.description}
+            </p>
+          )}
         </div>
+
         <div className="hero-actions">
-          <Link className="btn ghost" to="/dashboard/feedback/all">
+          <Link
+            className="btn ghost"
+            to="/dashboard/feedback/all"
+          >
             View Feedback
           </Link>
-          <Link className="btn" to="/dashboard/feedback/add" style={{ color: "#fff" }}>
-            + Add Feedback
-          </Link>
+
+          {permissions.canRecordFeedback && (
+            <Link
+              className="btn"
+              to="/dashboard/feedback/add"
+              style={{ color: "#fff" }}
+            >
+              + Add Feedback
+            </Link>
+          )}
         </div>
       </div>
 
-      {/* 6 stat tiles */}
+      {/* Six statistics tiles */}
+
       <div className="stat-tiles">
-        {statTiles.map((t) => (
-          <div key={t.label} className="stat-tile">
-            <span className="stat-label">{t.label}</span>
-            <strong className="stat-value">{t.value}</strong>
-            <span className={`stat-sub ${t.tone}`}>{t.sub}</span>
+        {statTiles.map((tile) => (
+          <div
+            key={tile.label}
+            className="stat-tile"
+          >
+            <span className="stat-label">
+              {tile.label}
+            </span>
+
+            <strong className="stat-value">
+              {tile.value}
+            </strong>
+
+            <span
+              className={`stat-sub ${tile.tone}`}
+            >
+              {tile.sub}
+            </span>
           </div>
         ))}
       </div>
 
-      {/* Row 1: components progress (wide) + upcoming deadlines (narrow) */}
+      {/* Component progress and deadlines */}
+
       <div className="dash-split">
         <div className="card">
           <div className="card-head">
             <h3>Components Progress</h3>
-            <span className="muted">Overall: {overall}%</span>
+
+            <span className="muted">
+              Overall: {overall}%
+            </span>
           </div>
+
           <div style={{ marginBottom: 16 }}>
             <ProgressBar value={overall} />
           </div>
+
           {components.length === 0 ? (
-            <Empty text="No components to display." />
+            <Empty
+              text="No components to display."
+            />
           ) : (
-            components.map((c) => (
-              <div key={c.id} className="bar-row">
+            components.map((component) => (
+              <div
+                key={component.id}
+                className="bar-row"
+              >
                 <span>
-                  {c.name} <StatusBadge status={c.status} />
+                  {component.name}{" "}
+
+                  <StatusBadge
+                    status={component.status}
+                  />
                 </span>
-                <ProgressBar value={c.progress} />
-                <b>{c.progress}%</b>
+
+                <ProgressBar
+                  value={component.progress}
+                />
+
+                <b>
+                  {component.progress}%
+                </b>
               </div>
             ))
           )}
@@ -590,47 +1365,92 @@ export default function Overview() {
           <div className="card-head">
             <h3>Upcoming Deadlines</h3>
           </div>
+
           {upcoming.length === 0 ? (
-            <Empty text="No upcoming deadlines." />
+            <Empty
+              text="No upcoming deadlines."
+            />
           ) : (
-            upcoming.slice(0, 4).map((c) => {
-              const d = daysUntil(c.due);
-              return (
-                <div key={c.id} className="deadline-item">
-                  <div className="deadline-top">
-                    <StatusBadge status={c.status} />
-                    <span className={d < 0 ? "danger" : d <= 7 ? "warn" : "muted"}>
-                      {d < 0
-                        ? `${-d} day(s) overdue`
-                        : d === 0
-                        ? "Due today"
-                        : `${d} day(s) left`}
-                    </span>
+            upcoming
+              .slice(0, 4)
+              .map((component) => {
+                const days = daysUntil(
+                  component.due
+                );
+
+                return (
+                  <div
+                    key={component.id}
+                    className="deadline-item"
+                  >
+                    <div className="deadline-top">
+                      <StatusBadge
+                        status={component.status}
+                      />
+
+                      <span
+                        className={
+                          days < 0
+                            ? "danger"
+                            : days <= 7
+                              ? "warn"
+                              : "muted"
+                        }
+                      >
+                        {days < 0
+                          ? `${-days} day(s) overdue`
+                          : days === 0
+                            ? "Due today"
+                            : `${days} day(s) left`}
+                      </span>
+                    </div>
+
+                    <strong>
+                      {component.name}
+                    </strong>
+
+                    <small className="muted">
+                      Due:{" "}
+                      {formatDate(component.due)}
+                    </small>
                   </div>
-                  <strong>{c.name}</strong>
-                  <small className="muted">Due: {formatDate(c.due)}</small>
-                </div>
-              );
-            })
+                );
+              })
           )}
-          <Link className="btn ghost full-btn" to="/dashboard/components/list">
+
+          <Link
+            className="btn ghost full-btn"
+            to="/dashboard/components/list"
+          >
             View All Components
           </Link>
         </div>
       </div>
 
-      {/* Row 2: next actions + recent activity */}
+      {/* Next actions and recent activities */}
+
       <div className="dash-split even">
         <div className="card">
           <div className="card-head">
-            <h3>{`Pending (Next Required Actions) - ${pendingActions.length}`}</h3>
+            <h3>
+              Pending (Next Required Actions)
+              {" - "}
+              {pendingActions.length}
+            </h3>
           </div>
+
           {pendingActions.length === 0 ? (
-            <Empty text="You're all caught up." />
+            <Empty
+              text="You're all caught up."
+            />
           ) : (
-            pendingActions.map((i) => (
-              <Link key={i.id} to={i.to} className="list-row">
-                <span>{i.text}</span>
+            pendingActions.map((item) => (
+              <Link
+                key={item.id}
+                to={item.to}
+                className="list-row"
+              >
+                <span>{item.text}</span>
                 <span>→</span>
               </Link>
             ))
@@ -640,12 +1460,25 @@ export default function Overview() {
         <div className="card">
           <div className="card-head">
             <h3>Recent Activities</h3>
-            <Link to="/dashboard/history/timeline">View full timeline →</Link>
+
+            <Link
+              to="/dashboard/history/timeline"
+            >
+              View full timeline →
+            </Link>
           </div>
+
           {history.length === 0 ? (
-            <Empty text="No recent activities recorded." />
+            <Empty
+              text="No recent activities recorded."
+            />
           ) : (
-            history.slice(0, 6).map((h) => <CommitRow key={h.id} entry={h} />)
+            history.slice(0, 6).map((entry) => (
+              <CommitRow
+                key={entry.id}
+                entry={entry}
+              />
+            ))
           )}
         </div>
       </div>

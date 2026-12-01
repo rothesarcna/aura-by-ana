@@ -1,3 +1,4 @@
+
 package com.csit321g1.ana.aura.service;
 
 import com.csit321g1.ana.aura.dto.ComponentDtos.ComponentResponse;
@@ -6,78 +7,172 @@ import com.csit321g1.ana.aura.dto.FeedbackDtos.ReplyResponse;
 import com.csit321g1.ana.aura.dto.ProjectDtos.MemberResponse;
 import com.csit321g1.ana.aura.dto.ProjectDtos.ProjectResponse;
 import com.csit321g1.ana.aura.dto.TaskDtos.TaskResponse;
+
 import com.csit321g1.ana.aura.model.Feedback;
 import com.csit321g1.ana.aura.model.FeedbackReply;
 import com.csit321g1.ana.aura.model.FeedbackStatus;
+import com.csit321g1.ana.aura.model.FeedbackType;
 import com.csit321g1.ana.aura.model.Project;
 import com.csit321g1.ana.aura.model.ProjectComponent;
 import com.csit321g1.ana.aura.model.ProjectMember;
 import com.csit321g1.ana.aura.model.RevisionTask;
+import com.csit321g1.ana.aura.model.TaskPriority;
 import com.csit321g1.ana.aura.model.TaskStatus;
 import com.csit321g1.ana.aura.model.WorkStatus;
-import com.csit321g1.ana.aura.model.FeedbackType;
-import com.csit321g1.ana.aura.model.TaskPriority;
-import java.time.temporal.ChronoUnit;
 
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
-/**
- * Everything about one project loaded once, plus the code that turns entities into response
- * objects. Project data is small (a student group's components, feedback and tasks), so loading
- * it whole keeps the services simple and avoids per-row queries.
- *
- * Must be used inside the transaction that loaded it (entities use lazy associations).
- *
- * "Visible" records are the ones in the working views: feedback and tasks of components that
- * have not been archived, and tasks that have not been archived. Archived and superseded records
- * are never deleted; they are simply not part of the working views.
- */
 public class ProjectSnapshot {
 
     private final Project project;
     private final LocalDate today;
+
     private final List<ProjectMember> members;
-    private final Map<Long, ProjectMember> memberById = new HashMap<>();
-    private final Map<Long, ProjectComponent> componentById = new HashMap<>();
     private final List<ProjectComponent> components;
     private final List<Feedback> feedback;
-    private final Map<Long, Feedback> supersededBy = new HashMap<>();
     private final List<RevisionTask> tasks;
-    private final Map<Long, List<RevisionTask>> tasksByFeedback;
-    private final Map<Long, List<ReplyResponse>> repliesByFeedback;
 
-    ProjectSnapshot(Project project,
-                    LocalDate today,
-                    List<ProjectMember> allMembers,
-                    List<ProjectComponent> allComponents,
-                    List<Feedback> allFeedback,
-                    List<FeedbackReply> allReplies,
-                    List<RevisionTask> unarchivedTasks) {
+    private final Map<Long, ProjectMember> memberById =
+            new HashMap<>();
+
+    private final Map<Long, ProjectComponent> componentById =
+            new HashMap<>();
+
+    private final Map<Long, Feedback> supersededBy =
+            new HashMap<>();
+
+    private final Map<Long, List<RevisionTask>>
+            tasksByFeedback;
+
+    private final Map<Long, List<RevisionTask>>
+            tasksByMember;
+
+    private final Map<Long, List<ProjectComponent>>
+            componentsByOwner;
+
+    private final Map<Long, List<ReplyResponse>>
+            repliesByFeedback;
+
+    // ==========================================
+    // BUILD PROJECT SNAPSHOT
+    // ==========================================
+
+    ProjectSnapshot(
+            Project project,
+            LocalDate today,
+            List<ProjectMember> allMembers,
+            List<ProjectComponent> allComponents,
+            List<Feedback> allFeedback,
+            List<FeedbackReply> allReplies,
+            List<RevisionTask> unarchivedTasks
+    ) {
+
         this.project = project;
         this.today = today;
         this.members = allMembers;
-        allMembers.forEach(m -> memberById.put(m.getId(), m));
-        allComponents.forEach(c -> componentById.put(c.getId(), c));
-        this.components = allComponents.stream().filter(c -> !c.isArchived()).collect(Collectors.toList());
-        this.feedback = allFeedback.stream().filter(f -> !f.getComponent_id().isArchived()).collect(Collectors.toList());
+
+        allMembers.forEach(member ->
+                memberById.put(
+                    member.getId(),
+                    member
+                )
+        );
+
+        allComponents.forEach(component ->
+                componentById.put(
+                    component.getId(),
+                    component
+                )
+        );
+
+        // Working views exclude archived components.
+        this.components = allComponents.stream()
+                .filter(c -> !c.isArchived())
+                .collect(Collectors.toList());
+
+        this.feedback = allFeedback.stream()
+                .filter(f ->
+                    f.getComponent_id() != null
+                    && !f.getComponent_id().isArchived()
+                )
+                .collect(Collectors.toList());
+
+        // Preserve feedback version relationships.
         for (Feedback f : allFeedback) {
+
             if (f.getPreviousFeedback() != null) {
-                supersededBy.put(f.getPreviousFeedback().getId(), f);
+
+                supersededBy.put(
+                        f.getPreviousFeedback().getId(),
+                        f
+                );
             }
         }
-        this.tasks = unarchivedTasks.stream().filter(t -> !t.getComponent_id().isArchived()).collect(Collectors.toList());
+
+        // Exclude archived tasks and sections.
+        this.tasks = unarchivedTasks.stream()
+                .filter(t ->
+                    !t.isArchived()
+                    && t.getComponent_id() != null
+                    && !t.getComponent_id().isArchived()
+                )
+                .collect(Collectors.toList());
+
+        // Index feedback-linked tasks.
         this.tasksByFeedback = this.tasks.stream()
                 .filter(t -> t.getFeedback_id() != null)
-                .collect(Collectors.groupingBy(t -> t.getFeedback_id().getId()));
+                .collect(
+                    Collectors.groupingBy(
+                        t -> t.getFeedback_id().getId()
+                    )
+                );
+
+        // Index member assignments.
+        this.tasksByMember = this.tasks.stream()
+                .filter(t -> t.getAssignee_id() != null)
+                .collect(
+                    Collectors.groupingBy(
+                        t -> t.getAssignee_id().getId()
+                    )
+                );
+
+        // Index component ownership.
+        this.componentsByOwner = this.components.stream()
+                .filter(c -> c.getOwner_id() != null)
+                .collect(
+                    Collectors.groupingBy(
+                        c -> c.getOwner_id().getId()
+                    )
+                );
+
+        // Index feedback replies.
         this.repliesByFeedback = allReplies.stream()
-                .collect(Collectors.groupingBy(r -> r.getFeedback().getId(),
-                        Collectors.mapping(r -> new ReplyResponse(r.getId(), r.getAuthorName(), r.getText(), r.getCreatedAt()),
-                                Collectors.toList())));
+                .collect(
+                    Collectors.groupingBy(
+                        r -> r.getFeedback().getId(),
+                        Collectors.mapping(
+                            r -> new ReplyResponse(
+                                r.getId(),
+                                r.getAuthorName(),
+                                r.getText(),
+                                r.getCreatedAt()
+                            ),
+                            Collectors.toList()
+                        )
+                    )
+                );
     }
+
+    // ==========================================
+    // SNAPSHOT ACCESSORS
+    // ==========================================
 
     public Project project() {
         return project;
@@ -88,7 +183,10 @@ public class ProjectSnapshot {
     }
 
     public List<ProjectMember> activeMembers() {
-        return members.stream().filter(ProjectMember::isActive).collect(Collectors.toList());
+
+        return members.stream()
+                .filter(ProjectMember::isActive)
+                .collect(Collectors.toList());
     }
 
     public List<ProjectComponent> components() {
@@ -103,73 +201,249 @@ public class ProjectSnapshot {
         return tasks;
     }
 
-    public List<RevisionTask> tasksOf(Long feedbackId) {
-        return tasksByFeedback.getOrDefault(feedbackId, List.of());
+    public List<RevisionTask> tasksOf(
+            Long feedbackId
+    ) {
+        return tasksByFeedback.getOrDefault(
+                feedbackId,
+                List.of()
+        );
     }
 
-    // ---- derived values -------------------------------------------------
+    public List<RevisionTask> tasksOfMember(
+            Long memberId
+    ) {
+        return tasksByMember.getOrDefault(
+                memberId,
+                List.of()
+        );
+    }
+
+    public List<ProjectComponent> componentsOfMember(
+            Long memberId
+    ) {
+        return componentsByOwner.getOrDefault(
+                memberId,
+                List.of()
+        );
+    }
+
+    // ==========================================
+    // PROJECT PROGRESS
+    // ==========================================
 
     public int overallProgress() {
+
         if (components.isEmpty()) {
             return 0;
         }
-        return (int) Math.round(components.stream().mapToInt(ProjectComponent::getProgress).average().orElse(0));
+
+        // Existing component progress calculation.
+        // Automatic section progress is FIX-004.
+        return (int) Math.round(
+                components.stream()
+                    .mapToInt(
+                        ProjectComponent::getProgress
+                    )
+                    .average()
+                    .orElse(0)
+        );
     }
 
-    public boolean isComponentOverdue(ProjectComponent c) {
-        return c.getDueDate() != null && c.getDueDate().isBefore(today) && c.getStatus() != WorkStatus.APPROVED;
+    // ==========================================
+    // DEADLINE AND PRIORITY CALCULATIONS
+    // ==========================================
+
+    public boolean isComponentOverdue(
+            ProjectComponent c
+    ) {
+        return c.getDueDate() != null
+                && c.getDueDate().isBefore(today)
+                && c.getStatus() != WorkStatus.APPROVED;
     }
 
-    public boolean isTaskOverdue(RevisionTask t) {
-        return t.getDueDate() != null && t.getDueDate().isBefore(today) && t.getStatus() != TaskStatus.DONE;
+    public boolean isTaskOverdue(
+            RevisionTask t
+    ) {
+        return t.getDueDate() != null
+                && t.getDueDate().isBefore(today)
+                && t.getStatus() != TaskStatus.DONE;
     }
 
-    public TaskPriority priorityOf(RevisionTask t) {
-        return t.getPriority() == null ? TaskPriority.MEDIUM : t.getPriority();
+    public TaskPriority priorityOf(
+            RevisionTask t
+    ) {
+        return t.getPriority() == null
+                ? TaskPriority.MEDIUM
+                : t.getPriority();
     }
 
-    /** Higher = needs attention sooner: priority + how close/late the deadline is. Done tasks are -1. */
     public int urgency(RevisionTask t) {
-        if (t.getStatus() == TaskStatus.DONE) return -1;
+
+        if (t.getStatus() == TaskStatus.DONE) {
+            return -1;
+        }
+
         int score = switch (priorityOf(t)) {
             case URGENT -> 40;
             case HIGH -> 30;
             case MEDIUM -> 20;
             case LOW -> 10;
         };
+
         if (t.getDueDate() != null) {
-            long days = ChronoUnit.DAYS.between(today, t.getDueDate());
-            score += days < 0 ? 50 : days <= 2 ? 30 : days <= 7 ? 15 : 0;
+
+            long days = ChronoUnit.DAYS.between(
+                    today,
+                    t.getDueDate()
+            );
+
+            score += days < 0
+                    ? 50
+                    : days <= 2
+                        ? 30
+                        : days <= 7
+                            ? 15
+                            : 0;
         }
+
         return score;
     }
 
-    public String componentName(Long componentId) {
-        ProjectComponent c = componentById.get(componentId);
-        return c == null ? null : c.getName();
+    // ==========================================
+    // ENTITY DISPLAY NAMES
+    // ==========================================
+
+    public String componentName(
+            Long componentId
+    ) {
+        ProjectComponent c =
+                componentById.get(componentId);
+
+        return c == null
+                ? null
+                : c.getName();
     }
 
-    // ---- entity -> response ---------------------------------------------
+    private String memberDisplayName(
+            ProjectMember member
+    ) {
+        if (member == null) {
+            return null;
+        }
 
-    public MemberResponse toMember(ProjectMember m) {
+        // Active registered members use their
+        // current account identity.
+        if (member.isActive()
+                && member.getUser() != null) {
+
+            return member.getUser().getFullName();
+        }
+
+        // Preserve stored names for legacy
+        // and inactive historical memberships.
+        return member.getName();
+    }
+
+    private String memberDisplayEmail(
+            ProjectMember member
+    ) {
+        if (member.isActive()
+                && member.getUser() != null) {
+
+            return member.getUser().getEmail();
+        }
+
+        return member.getEmail();
+    }
+
+    // ==========================================
+    // MEMBER RESPONSE AND WORKLOAD
+    // ==========================================
+
+    public MemberResponse toMember(
+            ProjectMember member
+    ) {
+        List<RevisionTask> assigned =
+                tasksOfMember(member.getId());
+
+        int total = assigned.size();
+
+        int completed = (int) assigned.stream()
+                .filter(t ->
+                    t.getStatus() == TaskStatus.DONE
+                )
+                .count();
+
+        int overdue = (int) assigned.stream()
+                .filter(this::isTaskOverdue)
+                .count();
+
+        int ownedComponents =
+                componentsOfMember(
+                    member.getId()
+                ).size();
+
+        int completionRate = total == 0
+                ? 0
+                : (int) Math.round(
+                    completed * 100.0 / total
+                );
+
+        Long userId = member.getUser() == null
+                ? null
+                : member.getUser().getId();
+
+        boolean owner =
+                userId != null
+                && project.getOwner() != null
+                && Objects.equals(
+                    userId,
+                    project.getOwner().getId()
+                );
+
         return new MemberResponse(
-                m.getId(),
-                m.getName(),
-                m.getEmail(),
-                m.getRole(),
-                m.getUser() == null ? null : m.getUser().getId(),
-                m.getUser() != null,
-                m.isActive(),
-                m.getResponsibilities());
+                member.getId(),
+                memberDisplayName(member),
+                memberDisplayEmail(member),
+                member.getRole(),
+                userId,
+                member.getUser() != null,
+                member.isActive(),
+                member.getResponsibilities(),
+                owner,
+                total,
+                completed,
+                total - completed,
+                overdue,
+                ownedComponents,
+                completionRate
+        );
     }
 
-    public ComponentResponse toComponent(ProjectComponent c) {
+    // ==========================================
+    // COMPONENT RESPONSE
+    // ==========================================
+
+    public ComponentResponse toComponent(
+            ProjectComponent c
+    ) {
         int openFeedback = (int) feedback.stream()
-                .filter(f -> f.getComponent_id().getId().equals(c.getId()) && f.getStatus() == FeedbackStatus.OPEN)
+                .filter(f ->
+                    f.getComponent_id().getId()
+                        .equals(c.getId())
+                    && f.getStatus() == FeedbackStatus.OPEN
+                )
                 .count();
+
         int openTasks = (int) tasks.stream()
-                .filter(t -> t.getComponent_id().getId().equals(c.getId()) && t.getStatus() != TaskStatus.DONE)
+                .filter(t ->
+                    t.getComponent_id().getId()
+                        .equals(c.getId())
+                    && t.getStatus() != TaskStatus.DONE
+                )
                 .count();
+
         return new ComponentResponse(
                 c.getId(),
                 project.getId(),
@@ -179,19 +453,40 @@ public class ProjectSnapshot {
                 c.getStatus(),
                 c.getDueDate(),
                 c.getProgress(),
-                c.getOwner_id() == null ? null : c.getOwner_id().getId(),
-                c.getOwner_id() == null ? null : c.getOwner_id().getName(),
+
+                c.getOwner_id() == null
+                    ? null
+                    : c.getOwner_id().getId(),
+
+                memberDisplayName(c.getOwner_id()),
+
                 isComponentOverdue(c),
                 openFeedback,
                 openTasks,
                 c.getCreatedAt(),
-                c.getUpdatedAt());
+                c.getUpdatedAt()
+        );
     }
 
-    public FeedbackResponse toFeedback(Feedback f) {
-        List<RevisionTask> linked = tasksOf(f.getId());
-        int open = (int) linked.stream().filter(t -> t.getStatus() != TaskStatus.DONE).count();
-        Feedback newer = supersededBy.get(f.getId());
+    // ==========================================
+    // FEEDBACK RESPONSE
+    // ==========================================
+
+    public FeedbackResponse toFeedback(
+            Feedback f
+    ) {
+        List<RevisionTask> linked =
+                tasksOf(f.getId());
+
+        int open = (int) linked.stream()
+                .filter(t ->
+                    t.getStatus() != TaskStatus.DONE
+                )
+                .count();
+
+        Feedback newer =
+                supersededBy.get(f.getId());
+
         return new FeedbackResponse(
                 f.getId(),
                 project.getId(),
@@ -203,58 +498,133 @@ public class ProjectSnapshot {
                 f.getReceivedOn(),
                 f.getStatus(),
                 f.getVersionNumber(),
-                f.getPreviousFeedback() == null ? null : f.getPreviousFeedback().getId(),
-                newer == null ? null : newer.getId(),
+
+                f.getPreviousFeedback() == null
+                    ? null
+                    : f.getPreviousFeedback().getId(),
+
+                newer == null
+                    ? null
+                    : newer.getId(),
+
                 open,
                 linked.size(),
-                f.getRecorded_by_id() == null ? null : f.getRecorded_by_id().getFullName(),
+
+                f.getRecorded_by_id() == null
+                    ? null
+                    : f.getRecorded_by_id().getFullName(),
+
                 f.getCreatedAt(),
                 f.getResolvedAt(),
-                repliesByFeedback.getOrDefault(f.getId(), List.of()),
-                f.getClarifiesFeedback() == null ? null : f.getClarifiesFeedback().getId(),
-                conflictsOf(f));
+
+                repliesByFeedback.getOrDefault(
+                    f.getId(),
+                    List.of()
+                ),
+
+                f.getClarifiesFeedback() == null
+                    ? null
+                    : f.getClarifiesFeedback().getId(),
+
+                conflictsOf(f)
+        );
     }
 
-    private List<Long> conflictsOf(Feedback f) {
-        if (f.getStatus() != FeedbackStatus.OPEN || f.getType() != FeedbackType.FEEDBACK) {
+    // ==========================================
+    // CONFLICTING FEEDBACK DETECTION
+    // ==========================================
+
+    private List<Long> conflictsOf(
+            Feedback f
+    ) {
+        if (f.getStatus() != FeedbackStatus.OPEN
+                || f.getType() != FeedbackType.FEEDBACK) {
+
             return List.of();
         }
+
         return feedback.stream()
-                .filter(o -> !o.getId().equals(f.getId())
-                        && o.getStatus() == FeedbackStatus.OPEN
-                        && o.getType() == FeedbackType.FEEDBACK
-                        && o.getComponent_id().getId().equals(f.getComponent_id().getId())
-                        && ConflictDetector.conflicts(f.getText(), o.getText()))
+                .filter(other ->
+                    !other.getId().equals(f.getId())
+                    && other.getStatus()
+                        == FeedbackStatus.OPEN
+                    && other.getType()
+                        == FeedbackType.FEEDBACK
+                    && other.getComponent_id().getId()
+                        .equals(
+                            f.getComponent_id().getId()
+                        )
+                    && ConflictDetector.conflicts(
+                        f.getText(),
+                        other.getText()
+                    )
+                )
                 .map(Feedback::getId)
                 .collect(Collectors.toList());
     }
 
+    // ==========================================
+    // TASK RESPONSE
+    // ==========================================
 
-    public TaskResponse toTask(RevisionTask t) {
+    public TaskResponse toTask(
+            RevisionTask t
+    ) {
         return new TaskResponse(
                 t.getId(),
                 project.getId(),
                 t.getComponent_id().getId(),
                 t.getComponent_id().getName(),
-                t.getFeedback_id() == null ? null : t.getFeedback_id().getId(),
-                t.getFeedback_id() == null ? null : Text.snippet(t.getFeedback_id().getText(), 120),
+
+                t.getFeedback_id() == null
+                    ? null
+                    : t.getFeedback_id().getId(),
+
+                t.getFeedback_id() == null
+                    ? null
+                    : Text.snippet(
+                        t.getFeedback_id().getText(),
+                        120
+                    ),
+
                 t.getTitle(),
                 t.getDescription(),
                 t.getStatus(),
-                t.getAssignee_id() == null ? null : t.getAssignee_id().getId(),
-                t.getAssignee_id() == null ? null : t.getAssignee_id().getName(),
+
+                t.getAssignee_id() == null
+                    ? null
+                    : t.getAssignee_id().getId(),
+
+                memberDisplayName(t.getAssignee_id()),
+
                 t.getDueDate(),
                 isTaskOverdue(t),
                 t.getCompletedAt(),
                 t.getCreatedAt(),
                 t.getUpdatedAt(),
                 priorityOf(t),
-                urgency(t));
+                urgency(t)
+        );
     }
 
+    // ==========================================
+    // PROJECT RESPONSE
+    // ==========================================
+
     public ProjectResponse toProject() {
-        int openTasks = (int) tasks.stream().filter(t -> t.getStatus() != TaskStatus.DONE).count();
-        int unresolved = (int) feedback.stream().filter(f -> f.getStatus() == FeedbackStatus.OPEN).count();
+
+        int openTasks = (int) tasks.stream()
+                .filter(t ->
+                    t.getStatus() != TaskStatus.DONE
+                )
+                .count();
+
+        int unresolved = (int) feedback.stream()
+                .filter(f ->
+                    f.getStatus() == FeedbackStatus.OPEN
+                )
+                .count();
+
         return new ProjectResponse(
                 project.getId(),
                 project.getTitle(),
@@ -266,14 +636,26 @@ public class ProjectSnapshot {
                 project.getSemester(),
                 project.getSubjectSection(),
                 project.getDeadline(),
-                project.getStatus() == null ? WorkStatus.PENDING : project.getStatus(),
+
+                project.getStatus() == null
+                    ? WorkStatus.PENDING
+                    : project.getStatus(),
+
                 overallProgress(),
                 components.size(),
                 openTasks,
                 unresolved,
-                project.getOwner() == null ? null : project.getOwner().getId(),
-                activeMembers().stream().map(this::toMember).collect(Collectors.toList()),
+
+                project.getOwner() == null
+                    ? null
+                    : project.getOwner().getId(),
+
+                activeMembers().stream()
+                    .map(this::toMember)
+                    .collect(Collectors.toList()),
+
                 project.getCreatedAt(),
-                project.getUpdatedAt());
+                project.getUpdatedAt()
+        );
     }
 }

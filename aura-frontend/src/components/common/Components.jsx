@@ -1,12 +1,57 @@
-import { useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+
+import { useEffect, useRef, useState } from "react";
+import {
+  Link,
+  useSearchParams,
+} from "react-router-dom";
+
 import { useProject } from "../../context/ProjectContext";
 import { STATUSES } from "../../data/mockData";
+
+import {
+  getProjectPermissions,
+} from "../../utils/projectPermissions";
+
 import ComponentForm from "./ComponentForm";
-import { Card, EMPTY_FILTER, Empty, FilterBar, ProgressBar, StatusBadge, formatDate, inDates } from "../ui";
+
+import {
+  Card,
+  EMPTY_FILTER,
+  Empty,
+  FilterBar,
+  ProgressBar,
+  StatusBadge,
+  formatDate,
+  inDates,
+} from "../ui";
+
+/* ==========================================
+   SHARED HELPERS
+========================================== */
+
+const sameId = (a, b) =>
+  a != null &&
+  b != null &&
+  String(a) === String(b);
+
+const successful = (result) =>
+  result !== null && result !== false;
+
+/* ==========================================
+   COMPONENT WORKSPACE
+========================================== */
 
 export default function Components({ view }) {
-  const { data = {}, actions = {}, user } = useProject();
+  const {
+    data = {},
+    actions = {},
+    user,
+    selectedProject,
+    permissions: contextPermissions,
+    error,
+    clearError,
+  } = useProject();
+
   const {
     components = [],
     files = [],
@@ -16,296 +61,1086 @@ export default function Components({ view }) {
     project = {},
     tasks = [],
   } = data;
-  const [params, setParams] = useSearchParams();
-  const [formOpen, setFormOpen] = useState(false);
-  const [editing, setEditing] = useState(null);
-  const [f, setF] = useState(EMPTY_FILTER);
+
+  const permissions =
+    contextPermissions ||
+    getProjectPermissions(
+      user,
+      selectedProject || project,
+      members
+    );
+
+  const projectId =
+    selectedProject?.id || project.id;
+
+  const [params, setParams] =
+    useSearchParams();
+
+  const [formOpen, setFormOpen] =
+    useState(false);
+
+  const [editing, setEditing] =
+    useState(null);
+
+  const [f, setF] = useState({
+    ...EMPTY_FILTER,
+  });
+
+  const [busyId, setBusyId] =
+    useState(null);
+
+  const [localError, setLocalError] =
+    useState("");
+
+  const busyRef = useRef(false);
+
+  /* ========================================
+     PROJECT SWITCH HANDLING
+  ======================================== */
+
+  useEffect(() => {
+    setFormOpen(false);
+    setEditing(null);
+    setF({ ...EMPTY_FILTER });
+    setLocalError("");
+  }, [projectId]);
+
+  /* ========================================
+     FORM MANAGEMENT
+  ======================================== */
+
   const closeForm = () => {
     setFormOpen(false);
     setEditing(null);
+    setLocalError("");
+    clearError?.();
   };
-  
 
-  const owner = (id) => (members || []).find((m) => m.id === id)?.name ?? "—";
-  const shownComponents = components.filter(
-    (c) =>
-      (!f.q || `${c.name} ${c.description || ""}`.toLowerCase().includes(f.q.toLowerCase())) &&
-      (!f.status || c.status === f.status) &&
-      (!f.member || c.owner === f.member) &&
-      inDates(c.due, f.from, f.to)
-  );
-  const hasAdviser = (members || []).some((m) => m.role === "Adviser" && m.registered);
-  const canDecide = !hasAdviser || user?.role === "adviser";
+  const openAddForm = () => {
+    if (!permissions.canCreateComponent) {
+      return;
+    }
+
+    clearError?.();
+    setLocalError("");
+    setEditing(null);
+    setFormOpen(true);
+  };
+
+  const openEditForm = (component) => {
+    if (!permissions.canEditComponent) {
+      return;
+    }
+
+    clearError?.();
+    setLocalError("");
+    setEditing(component);
+    setFormOpen(true);
+  };
+
+  /* ========================================
+     COMPONENT OWNER DISPLAY
+  ======================================== */
+
+  const ownerName = (component) =>
+    component.ownerName ||
+    members.find((member) =>
+      sameId(member.id, component.owner)
+    )?.name ||
+    (
+      component.owner
+        ? "Former member"
+        : "Unassigned"
+    );
+
+  /* ========================================
+     ASYNCHRONOUS OPERATIONS
+  ======================================== */
+
+  const execute = async (id, action) => {
+    if (busyRef.current) {
+      return false;
+    }
+
+    busyRef.current = true;
+
+    setBusyId(id);
+    setLocalError("");
+    clearError?.();
+
+    try {
+      const result = await action();
+
+      if (!successful(result)) {
+        /*
+         * RemoteProjectProvider already records
+         * the server error.
+         *
+         * Do not create another generic alert
+         * for the same failed operation.
+         */
+        return false;
+      }
+
+      return true;
+    } catch (err) {
+      setLocalError(
+        err?.response?.data?.message ||
+        err?.message ||
+        "Something went wrong. Please try again."
+      );
+
+      return false;
+    } finally {
+      busyRef.current = false;
+      setBusyId(null);
+    }
+  };
+
+  /* ========================================
+     SAVE COMPONENT
+  ======================================== */
+
+  const saveComponent = async (values) => {
+    if (
+      editing
+        ? !permissions.canEditComponent
+        : !permissions.canCreateComponent
+    ) {
+      setLocalError(
+        "You do not have permission to save this component."
+      );
+
+      return null;
+    }
+
+    setLocalError("");
+
+    const result = editing
+      ? await actions.updateComponent(
+          editing.id,
+          values
+        )
+      : await actions.addComponent(values);
+
+    if (successful(result)) {
+      setFormOpen(false);
+      setEditing(null);
+      setLocalError("");
+
+      /*
+       * Do not clear the provider error here.
+       * A successful mutation may still have
+       * produced a workspace refresh warning.
+       */
+    }
+
+    return result;
+  };
+
+  /* ========================================
+     ARCHIVE COMPONENT
+  ======================================== */
+
+  const archiveComponent = async (component) => {
+    if (!permissions.canArchiveComponent) {
+      return;
+    }
+
+    if (busyRef.current) {
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Archive "${component.name}"? ` +
+      "Its related records will no longer appear in the active workspace. " +
+      "Historical records are preserved."
+    );
+
+    if (!confirmed) {
+      return;
+    }
+
+    await execute(
+      component.id,
+      () =>
+        actions.deleteComponent(
+          component.id
+        )
+    );
+  };
+
+  /* ========================================
+     COMPONENT FILTERING
+  ======================================== */
+
+  const query = String(f.q || "")
+    .trim()
+    .toLowerCase();
+
+  const shownComponents =
+    components.filter(
+      (component) =>
+        (
+          !query ||
+          `${component.name} ${component.description || ""}`
+            .toLowerCase()
+            .includes(query)
+        ) &&
+        (
+          !f.status ||
+          component.status === f.status
+        ) &&
+        (
+          !f.member ||
+          sameId(
+            component.owner,
+            f.member
+          )
+        ) &&
+        inDates(
+          component.due,
+          f.from,
+          f.to
+        )
+    );
+
+  /* ========================================
+     ERROR DISPLAY
+
+     Provider errors are displayed by the
+     global workspace error handler.
+
+     Only display local errors here when
+     no provider error is present.
+  ======================================== */
+
+  const requestError = error
+    ? ""
+    : localError;
+
+  const errorMessage = requestError ? (
+    <div
+      className="alert error"
+      role="alert"
+    >
+      {requestError}
+    </div>
+  ) : null;
+
+  /* ========================================
+     VIEW: COMPONENT LIST
+  ======================================== */
 
   if (view === "list") {
     return (
       <>
+        {errorMessage}
+
         {formOpen ? (
           <ComponentForm
-            key={editing?.id || "new"}
+            key={`${projectId}-${editing?.id || "new"}`}
             initial={editing}
             members={members}
             onCancel={closeForm}
-            onSave={(values) => {
-              if (editing) actions.updateComponent(editing.id, values);
-              else actions.addComponent(values);
-              closeForm();
-            }}
+            onSave={saveComponent}
           />
         ) : (
-          <div className="toolbar">
-            <button className="btn" onClick={() => setFormOpen(true)}>
-              + Add component
-            </button>
-          </div>
+          permissions.canCreateComponent && (
+            <div className="toolbar">
+              <button
+                type="button"
+                className="btn"
+                disabled={busyId !== null}
+                onClick={openAddForm}
+              >
+                + Add component
+              </button>
+            </div>
+          )
         )}
-        
 
-        <FilterBar value={f} onChange={setF} statuses={STATUSES} members={members} dateLabel="Due" />
+        <FilterBar
+          value={f}
+          onChange={setF}
+          statuses={STATUSES}
+          members={members}
+          dateLabel="Due"
+        />
 
         <Card>
           {components.length === 0 ? (
-            <Empty text="No components yet. Add your first chapter, diagram, prototype or presentation." />
+            <Empty
+              text="No components yet. Add your first chapter, diagram, prototype or presentation."
+            />
           ) : shownComponents.length === 0 ? (
-            <Empty text="No components match your filters." />
+            <Empty
+              text="No components match your filters."
+            />
           ) : (
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Component</th>
-                  <th>Status</th>
-                  <th>Progress</th>
-                  <th>Due</th>
-                  <th>Owner</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {components.map((c) => (
-                  <tr key={c.id}>
-                    <td>{c.name}</td>
-                    <td>
-                      <StatusBadge status={c.status} />
-                    </td>
-                    <td style={{ minWidth: 120 }}>
-                      <ProgressBar value={c.progress || 0} />
-                    </td>
-                    <td>{formatDate(c.due)}</td>
-                    <td>{owner(c.owner)}</td>
-                    <td style={{ whiteSpace: "nowrap" }}>
-                      <Link to={`/dashboard/components/details?id=${c.id}`}>Details</Link>{" "}
-                      <button
-                        className="btn ghost small"
-                        onClick={() => {
-                          setEditing(c);
-                          setFormOpen(true);
-                        }}
-                      >
-                        Edit
-                      </button>{" "}
-                      <button
-                        className="btn ghost small danger"
-                        onClick={() => {
-                          if (
-                            window.confirm(
-                              `Delete "${c.name}"? Its revisions, feedback and tasks will be removed too (history is kept).`
-                            )
-                          ) {
-                            actions.deleteComponent(c.id);
-                          }
-                        }}
-                      >
-                        Delete
-                      </button>
-                    </td>
+            <div
+              style={{
+                overflowX: "auto",
+              }}
+            >
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Component</th>
+                    <th>Status</th>
+                    <th>Progress</th>
+                    <th>Due</th>
+                    <th>Owner</th>
+                    <th />
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+
+                <tbody>
+                  {shownComponents.map(
+                    (component) => (
+                      <tr key={component.id}>
+                        <td>
+                          <strong>
+                            {component.name}
+                          </strong>
+
+                          {component.type && (
+                            <div className="muted">
+                              <small>
+                                {component.type}
+                              </small>
+                            </div>
+                          )}
+                        </td>
+
+                        <td>
+                          <StatusBadge
+                            status={
+                              component.status
+                            }
+                          />
+                        </td>
+
+                        <td
+                          style={{
+                            minWidth: 120,
+                          }}
+                        >
+                          <ProgressBar
+                            value={
+                              component.progress || 0
+                            }
+                          />
+                        </td>
+
+                        <td>
+                          {formatDate(
+                            component.due
+                          )}
+
+                          {component.overdue && (
+                            <div className="danger">
+                              <small>
+                                Overdue
+                              </small>
+                            </div>
+                          )}
+                        </td>
+
+                        <td>
+                          {ownerName(component)}
+                        </td>
+
+                        <td
+                          style={{
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          <Link
+                            to={`/dashboard/components/details?id=${component.id}`}
+                          >
+                            Details
+                          </Link>
+
+                          {" "}
+
+                          {permissions.canEditComponent && (
+                            <button
+                              type="button"
+                              className="btn ghost small"
+                              disabled={
+                                busyId !== null ||
+                                formOpen
+                              }
+                              onClick={() =>
+                                openEditForm(
+                                  component
+                                )
+                              }
+                            >
+                              Edit
+                            </button>
+                          )}
+
+                          {" "}
+
+                          {permissions.canArchiveComponent && (
+                            <button
+                              type="button"
+                              className="btn ghost small danger"
+                              disabled={
+                                busyId !== null ||
+                                formOpen
+                              }
+                              onClick={() =>
+                                archiveComponent(
+                                  component
+                                )
+                              }
+                            >
+                              {sameId(
+                                busyId,
+                                component.id
+                              )
+                                ? "Archiving..."
+                                : "Archive"}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    )
+                  )}
+                </tbody>
+              </table>
+            </div>
           )}
         </Card>
       </>
     );
   }
 
-  if (view === "details") {
-    const c = components.find((x) => x.id === params.get("id")) || components[0];
+  /* ========================================
+     VIEW: COMPONENT DETAILS
+  ======================================== */
 
-    if (!c) {
+  if (view === "details") {
+    const requestedId =
+      params.get("id");
+
+    const component = requestedId
+      ? components.find((item) =>
+          sameId(
+            item.id,
+            requestedId
+          )
+        )
+      : components[0];
+
+    if (!component) {
       return (
         <Card>
-          <Empty text="No component details available." />
+          {errorMessage}
+
+          <Empty
+            text={
+              requestedId
+                ? "This component is unavailable or has been archived."
+                : "No component details available."
+            }
+          />
+
+          <Link
+            className="btn ghost"
+            to="/dashboard/components/list"
+          >
+            Back to components
+          </Link>
         </Card>
       );
     }
 
-    const connectedFiles = (files || []).filter((f) => f.componentId === c.id);
-    const connectedFeedback = (feedback || []).filter((f) => f.componentId === c.id);
-    const connectedRevisions = (revisions || []).filter((r) => r.componentId === c.id);
+    /* ======================================
+       CONNECTED WORKSPACE RECORDS
+    ====================================== */
+
+    const connectedFiles =
+      files.filter((file) =>
+        sameId(
+          file.componentId,
+          component.id
+        )
+      );
+
+    const connectedFeedback =
+      feedback.filter((item) =>
+        sameId(
+          item.componentId,
+          component.id
+        )
+      );
+
+    const connectedRevisions =
+      revisions.filter((revision) =>
+        sameId(
+          revision.componentId,
+          component.id
+        )
+      );
+
+    const connectedTasks =
+      tasks.filter((task) =>
+        sameId(
+          task.componentId,
+          component.id
+        )
+      );
+
+    const completedTasks =
+      connectedTasks.filter(
+        (task) =>
+          task.status === "Done"
+      ).length;
+
+    const openTasks =
+      connectedTasks.length -
+      completedTasks;
 
     return (
       <>
+        {errorMessage}
+
         <div className="toolbar">
+          <Link
+            className="btn ghost"
+            to="/dashboard/components/list"
+          >
+            Back to components
+          </Link>
+
           <label>
             Component
-            <select value={c.id} onChange={(e) => setParams({ id: e.target.value })}>
-              {components.map((x) => (
-                <option key={x.id} value={x.id}>
-                  {x.name}
+
+            <select
+              value={component.id}
+              onChange={(event) =>
+                setParams({
+                  id: event.target.value,
+                })
+              }
+            >
+              {components.map((item) => (
+                <option
+                  key={item.id}
+                  value={item.id}
+                >
+                  {item.name}
                 </option>
               ))}
             </select>
           </label>
         </div>
-        <Card title={c.name}>
-          {c.description && <p className="muted">{c.description}</p>}
+
+        {/* COMPONENT INFORMATION */}
+
+        <Card title={component.name}>
+          {component.description && (
+            <p className="muted">
+              {component.description}
+            </p>
+          )}
+
           <dl className="meta-grid">
             <div>
-              <dt>Status</dt>
+              <dt>Type</dt>
+
               <dd>
-                <StatusBadge status={c.status} />
+                {component.type || "Other"}
               </dd>
             </div>
+
+            <div>
+              <dt>Status</dt>
+
+              <dd>
+                <StatusBadge
+                  status={component.status}
+                />
+              </dd>
+            </div>
+
             <div>
               <dt>Adviser approval</dt>
+
               <dd>
-                <StatusBadge status={c.approval || "Not Requested"} />
+                <StatusBadge
+                  status={
+                    component.approval ||
+                    "Not Requested"
+                  }
+                />
               </dd>
             </div>
+
             <div>
               <dt>Due</dt>
-              <dd>{formatDate(c.due)}</dd>
+
+              <dd>
+                {formatDate(
+                  component.due
+                )}
+
+                {component.overdue && (
+                  <small
+                    className="danger"
+                    style={{
+                      display: "block",
+                    }}
+                  >
+                    Overdue
+                  </small>
+                )}
+              </dd>
             </div>
+
             <div>
               <dt>Owner</dt>
-              <dd>{owner(c.owner)}</dd>
+
+              <dd>
+                {ownerName(component)}
+              </dd>
             </div>
+
             <div>
               <dt>Progress</dt>
+
               <dd>
-                <ProgressBar value={c.progress || 0} />
+                <ProgressBar
+                  value={
+                    component.progress || 0
+                  }
+                />
               </dd>
             </div>
           </dl>
         </Card>
-        <div className="grid-2">
-          <Card title="Connected files & links">
-            {connectedFiles.map((f) => (
-              <div key={f.id} className="list-row">
-                <span>{f.name}</span>
-              </div>
-            ))}
-            {connectedFiles.length === 0 && <Empty text="No files connected yet." />}
-          </Card>
+
+        {/* COMPONENT STATISTICS */}
+
+        <div className="grid-3">
           <Card title="Feedback">
-            {connectedFeedback.map((f) => (
-              <Link key={f.id} to={`/dashboard/feedback/details?id=${f.id}`} className="list-row">
-                <span>{(f.text || "").slice(0, 70)}…</span>
-                <StatusBadge status={f.status} />
-              </Link>
-            ))}
-            {connectedFeedback.length === 0 && <Empty text="No feedback yet." />}
+            <div className="big-number">
+              {connectedFeedback.length}
+            </div>
+          </Card>
+
+          <Card title="Open tasks">
+            <div className="big-number">
+              {openTasks}
+            </div>
+          </Card>
+
+          <Card title="Completed tasks">
+            <div className="big-number">
+              {completedTasks}
+            </div>
           </Card>
         </div>
+
+        {/* FILES AND FEEDBACK */}
+
         <div className="grid-2">
-          <Card title="Revisions">
-            {connectedRevisions.map((r) => (
-              <div key={r.id} className="list-row">
-                <span>{r.title}</span>
-                <StatusBadge status={r.status} />
+          <Card title="Connected files & links">
+            {connectedFiles.map((file) => (
+              <div
+                key={file.id}
+                className="list-row"
+              >
+                <span>
+                  {file.name}
+                </span>
               </div>
             ))}
-            {connectedRevisions.length === 0 && <Empty text="No revisions yet." />}
+
+            {connectedFiles.length === 0 && (
+              <Empty
+                text="No files connected yet."
+              />
+            )}
+
+            <Link
+              to="/dashboard/files/by-component"
+              className="btn ghost small"
+            >
+              Manage files
+            </Link>
           </Card>
-          <Card title="Next actions">
-            {tasks
-              .filter((t) => t.componentId === c.id)
-              .map((t) => (
-                <div key={t.id} className="list-row">
-                  <span>{t.title}</span>
-                  <StatusBadge status={t.status} />
+
+          <Card title="Feedback">
+            {connectedFeedback.map(
+              (item) => (
+                <Link
+                  key={item.id}
+                  to={`/dashboard/feedback/details?id=${item.id}`}
+                  className="list-row"
+                >
+                  <span>
+                    {(item.text || "").length > 70
+                      ? `${item.text.slice(0, 70)}…`
+                      : item.text}
+                  </span>
+
+                  <StatusBadge
+                    status={item.status}
+                  />
+                </Link>
+              )
+            )}
+
+            {connectedFeedback.length === 0 && (
+              <Empty text="No feedback yet." />
+            )}
+
+            <div className="btn-row">
+              <Link
+                to="/dashboard/feedback/all"
+                className="btn ghost small"
+              >
+                Feedback journal
+              </Link>
+
+              {permissions.canRecordFeedback && (
+                <Link
+                  to={`/dashboard/feedback/add?componentId=${component.id}`}
+                  className="btn small"
+                >
+                  Record feedback
+                </Link>
+              )}
+            </div>
+          </Card>
+        </div>
+
+        {/* REVISIONS AND NEXT ACTIONS */}
+
+        <div className="grid-2">
+          <Card title="Revisions">
+            {connectedRevisions.map(
+              (revision) => (
+                <div
+                  key={revision.id}
+                  className="list-row"
+                >
+                  <span>
+                    {revision.title}
+                  </span>
+
+                  <StatusBadge
+                    status={revision.status}
+                  />
                 </div>
-              ))}
-            {tasks.filter((t) => t.componentId === c.id).length === 0 && <Empty text="No actions yet." />}
+              )
+            )}
+
+            {connectedRevisions.length === 0 && (
+              <Empty text="No revisions yet." />
+            )}
+
+            <Link
+              to="/dashboard/revisions/pending"
+              className="btn ghost small"
+            >
+              View submissions
+            </Link>
+          </Card>
+
+          <Card title="Next actions">
+            {connectedTasks.map((task) => (
+              <div
+                key={task.id}
+                className="list-row"
+              >
+                <span>
+                  {task.title}
+
+                  {task.feedbackId && (
+                    <small
+                      className="muted"
+                      style={{
+                        display: "block",
+                      }}
+                    >
+                      Feedback-linked
+                    </small>
+                  )}
+                </span>
+
+                <StatusBadge
+                  status={task.status}
+                />
+              </div>
+            ))}
+
+            {connectedTasks.length === 0 && (
+              <Empty text="No actions yet." />
+            )}
+
+            <Link
+              to="/dashboard/team/tasks"
+              className="btn ghost small"
+            >
+              Manage next actions
+            </Link>
           </Card>
         </div>
       </>
     );
   }
 
+  /* ========================================
+     VIEW: COMPONENT STATUS BOARD
+  ======================================== */
+
   if (view === "status") {
-    const statusList = STATUSES;
     return (
-      <div className="board">
-        {statusList.map((s) => {
-          const list = components.filter((c) => c.status === s);
-          return (
-            <div key={s} className="column">
-              <div className="column-head">
-                <StatusBadge status={s} />
-                <b>{list.length}</b>
+      <>
+        {errorMessage}
+
+        <div className="board">
+          {STATUSES.map((status) => {
+            const list =
+              components.filter(
+                (component) =>
+                  component.status === status
+              );
+
+            return (
+              <div
+                key={status}
+                className="column"
+              >
+                <div className="column-head">
+                  <StatusBadge
+                    status={status}
+                  />
+
+                  <b>{list.length}</b>
+                </div>
+
+                {list.map((component) => (
+                  <Link
+                    key={component.id}
+                    to={`/dashboard/components/details?id=${component.id}`}
+                    className="kcard"
+                  >
+                    <strong>
+                      {component.name}
+                    </strong>
+
+                    <small>
+                      {ownerName(component)}
+                    </small>
+
+                    <small>
+                      Due{" "}
+                      {formatDate(
+                        component.due
+                      )}
+                    </small>
+
+                    {component.overdue && (
+                      <small className="danger">
+                        Overdue
+                      </small>
+                    )}
+
+                    <ProgressBar
+                      value={
+                        component.progress || 0
+                      }
+                    />
+                  </Link>
+                ))}
               </div>
-              {list.map((c) => (
-                <Link key={c.id} to={`/dashboard/components/details?id=${c.id}`} className="kcard">
-                  <strong>{c.name}</strong>
-                  <small>Due {formatDate(c.due)}</small>
-                </Link>
-              ))}
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      </>
     );
   }
 
-  // Approval view
+  /* ========================================
+     VIEW: ADVISER APPROVAL
+
+     Official adviser authorization remains
+     enforced by the backend.
+
+     Academic roles are descriptive and
+     must not grant system permissions.
+
+     Complete adviser integration is
+     scheduled for FIX-007.
+  ======================================== */
+
   return (
-    <Card>
-      <p className="muted">
-        Your adviser does not need an account. Request approval, then record their decision here once you hear back.
-      </p>
-      {components.length === 0 ? (
-        <Empty text="No components to approve." />
-      ) : (
-        <table className="table">
-          <thead>
-            <tr>
-              <th>Component</th>
-              <th>Adviser</th>
-              <th>Approval</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {components.map((c) => (
-              <tr key={c.id}>
-                <td>{c.name}</td>
-                <td>{project?.adviser || "—"}</td>
-                <td>
-                  <StatusBadge status={c.approval || "Not Requested"} />
-                </td>
-                <td>
-                  {(c.approval === "Not Requested" || c.approval === "Rejected" || !c.approval) && (
-                    <button className="btn small" onClick={() => actions.requestApproval(c.id)}>
-                      Request approval
-                    </button>
-                  )}
-                  {c.approval === "Pending" && canDecide && (
-                    <span className="btn-row" style={{ margin: 0 }}>
-                      <button className="btn small" onClick={() => actions.setApproval(c.id, "Approved")}>
-                        Mark approved
-                      </button>
-                      <button className="btn ghost small danger" onClick={() => actions.setApproval(c.id, "Rejected")}>
-                        Mark rejected
-                      </button>
-                    </span>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </Card>
+    <>
+      {errorMessage}
+
+      <Card>
+        <p className="muted">
+          Request adviser approval and track
+          the review decision. Approval
+          permissions are validated by the
+          server.
+        </p>
+
+        {components.length === 0 ? (
+          <Empty
+            text="No components to approve."
+          />
+        ) : (
+          <div
+            style={{
+              overflowX: "auto",
+            }}
+          >
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Component</th>
+                  <th>Adviser</th>
+                  <th>Approval</th>
+                  <th />
+                </tr>
+              </thead>
+
+              <tbody>
+                {components.map(
+                  (component) => {
+                    const approval =
+                      component.approval ||
+                      "Not Requested";
+
+                    const canRequest =
+                      permissions.canAccess &&
+                      (
+                        approval ===
+                          "Not Requested" ||
+                        approval === "Rejected"
+                      );
+
+                    const canRecordDecision =
+                      permissions.canAccess &&
+                      approval === "Pending";
+
+                    const isBusy = sameId(
+                      busyId,
+                      component.id
+                    );
+
+                    return (
+                      <tr key={component.id}>
+                        <td>
+                          <Link
+                            to={`/dashboard/components/details?id=${component.id}`}
+                          >
+                            {component.name}
+                          </Link>
+                        </td>
+
+                        <td>
+                          {project.adviser ||
+                            project.professor ||
+                            "Not specified"}
+                        </td>
+
+                        <td>
+                          <StatusBadge
+                            status={approval}
+                          />
+                        </td>
+
+                        <td>
+                          {canRequest && (
+                            <button
+                              type="button"
+                              className="btn small"
+                              disabled={
+                                busyId !== null
+                              }
+                              onClick={() =>
+                                execute(
+                                  component.id,
+                                  () =>
+                                    actions.requestApproval(
+                                      component.id
+                                    )
+                                )
+                              }
+                            >
+                              {isBusy
+                                ? "Saving..."
+                                : "Request approval"}
+                            </button>
+                          )}
+
+                          {canRecordDecision && (
+                            <span
+                              className="btn-row"
+                              style={{
+                                margin: 0,
+                              }}
+                            >
+                              <button
+                                type="button"
+                                className="btn small"
+                                disabled={
+                                  busyId !== null
+                                }
+                                onClick={() =>
+                                  execute(
+                                    component.id,
+                                    () =>
+                                      actions.setApproval(
+                                        component.id,
+                                        "Approved"
+                                      )
+                                  )
+                                }
+                              >
+                                Mark approved
+                              </button>
+
+                              <button
+                                type="button"
+                                className="btn ghost small danger"
+                                disabled={
+                                  busyId !== null
+                                }
+                                onClick={() =>
+                                  execute(
+                                    component.id,
+                                    () =>
+                                      actions.setApproval(
+                                        component.id,
+                                        "Rejected"
+                                      )
+                                  )
+                                }
+                              >
+                                Mark rejected
+                              </button>
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  }
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+    </>
   );
 }

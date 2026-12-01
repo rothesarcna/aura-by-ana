@@ -177,16 +177,29 @@ export function installFakeServer({
      DTO MAPPERS
      ===================================================== */
 
-  const memberDto = (m) => ({
+  const memberDto = (m) => {
+    const account = s.accounts.find(u => m.userId != null && sameId(u.id, m.userId));
+    const project = s.projects.find(p => sameId(p.id, m.projectId));
+    const tasks = s.tasks.filter(t => sameId(t.projectId, m.projectId) && !t.archived && sameId(t.assigneeId, m.id));
+    const completed = tasks.filter(t => t.status === "Done").length;
+    return ({
     id: m.id,
-    name: m.name,
-    email: m.email,
+    name: account?.fullName ?? m.name,
+    email: account?.email ?? m.email,
     role: m.role,
     userId: m.userId,
     responsibilities: m.responsibilities || "",
     registered: Boolean(m.userId),
     active: m.active,
+    owner: m.userId != null && sameId(project?.ownerId, m.userId),
+    assignedTaskCount: tasks.length,
+    completedTaskCount: completed,
+    openTaskCount: tasks.length - completed,
+    overdueTaskCount: tasks.filter(t => t.status !== "Done" && t.dueDate && t.dueDate < today()).length,
+    ownedComponentCount: s.components.filter(c => sameId(c.projectId, m.projectId) && !c.archived && sameId(c.ownerId, m.id)).length,
+    taskCompletionRate: tasks.length ? Math.round(completed * 100 / tasks.length) : 0,
   });
+  };
 
   const projectDto = (p) => {
     const components = s.components.filter(
@@ -347,6 +360,21 @@ export function installFakeServer({
     return component;
   };
 
+  const requireOwner = (projectId) => {
+    const project = s.projects.find(p => sameId(p.id, projectId));
+    if (!project || !sameId(project.ownerId, currentUserId)) fail(403, "Only the project owner can perform this action.");
+  };
+  const isOwner = projectId => s.projects.some(p => sameId(p.id, projectId) && sameId(p.ownerId, currentUserId));
+  const ownMember = projectId => s.members.find(m => sameId(m.projectId, projectId) && m.active && sameId(m.userId, currentUserId));
+  const requireTaskUpdate = task => {
+    if (!isOwner(task.projectId) && (!ownMember(task.projectId) || !sameId(ownMember(task.projectId).id, task.assigneeId))) fail(403, "You can only update tasks assigned to you.");
+  };
+  const registeredAccount = value => {
+    const email = validateEmail(value);
+    const account = s.accounts.find(u => u.email.toLowerCase() === email);
+    if (!account) fail(400, "No registered account found for this email.");
+    return account;
+  };
   const validateAssignee = (
     projectId,
     memberId
@@ -356,6 +384,7 @@ export function installFakeServer({
       memberId === undefined ||
       memberId === ""
     ) {
+      if (!isOwner(projectId)) fail(403, "Project members must assign their tasks to themselves.");
       return null;
     }
 
@@ -373,6 +402,8 @@ export function installFakeServer({
       );
     }
 
+    if (!member.userId) fail(400, "This member is not linked to a registered AURA account.");
+    if (!isOwner(projectId) && !sameId(member.userId, currentUserId)) fail(403, "Only the project owner can assign tasks to other team members.");
     return member.id;
   };
 
@@ -786,6 +817,7 @@ export function installFakeServer({
         "Project title"
       );
 
+      const initialAccounts = [...new Set((body.members || []).map(email => validateEmail(email)))].map(registeredAccount).filter(a => !sameId(a.id, user.id));
       const project = {
         id: id(),
         title,
@@ -816,13 +848,13 @@ export function installFakeServer({
         active: true,
       });
 
-      (body.members || []).forEach((name) => {
+      initialAccounts.forEach((account) => {
         s.members.push({
           id: id(),
           projectId: project.id,
-          userId: null,
-          name,
-          email: null,
+          userId: account.id,
+          name: account.fullName,
+          email: account.email,
           role: "Member",
           responsibilities: "",
           active: true,
@@ -872,6 +904,7 @@ export function installFakeServer({
         }
 
         if (method === "put") {
+          requireOwner(pid);
           const title = required(
             body.title,
             "Project title"
@@ -941,39 +974,17 @@ export function installFakeServer({
         }
 
         if (method === "post") {
-          const email = String(
-            body.email || ""
-          )
-            .trim()
-            .toLowerCase();
-
-          const account = email
-            ? s.accounts.find(
-                (u) =>
-                  u.email.toLowerCase() === email
-              )
-            : null;
-
-          const name = required(
-            account?.fullName || body.name,
-            "Name"
-          );
-
-          if (
-            account &&
-            s.members.some(
-              (member) =>
-                member.projectId === pid &&
-                member.active &&
-                member.userId === account.id
-            )
-          ) {
-            fail(
-              400,
-              "This user is already a project member."
-            );
+          requireOwner(pid);
+          const account = registeredAccount(body.email);
+          const email = account.email;
+          const name = account.fullName;
+          const previous = s.members.find(m => sameId(m.projectId, pid) && sameId(m.userId, account.id));
+          if (previous?.active) fail(400, "This user is already a project member.");
+          if (s.members.some(m => sameId(m.projectId, pid) && m.active && !m.userId && m.email?.toLowerCase() === email.toLowerCase())) fail(400, "Link the existing legacy membership first.");
+          if (previous) {
+            Object.assign(previous, {active: true, name, email, role: body.role || previous.role, responsibilities: body.responsibilities ?? previous.responsibilities});
+            return ok(memberDto(previous), 201);
           }
-
           const member = {
             id: id(),
             projectId: pid,
@@ -1015,19 +1026,22 @@ export function installFakeServer({
         }
 
         if (method === "put") {
-          Object.assign(member, {
-            name: body.name ?? member.name,
-            email: body.email ?? member.email,
-            role: body.role ?? member.role,
-            responsibilities:
-              body.responsibilities ??
-              member.responsibilities,
-          });
+          requireOwner(pid);
+          if (body.email != null) {
+            const account = registeredAccount(body.email);
+            if (member.userId != null && !sameId(member.userId, account.id)) fail(400, "A registered membership cannot be transferred to another account.");
+            if (s.members.some(m => sameId(m.projectId, pid) && !sameId(m.id, member.id) && sameId(m.userId, account.id))) fail(400, "This user is already a project member.");
+            Object.assign(member, {userId: account.id, name: account.fullName, email: account.email});
+          }
+          if (!member.userId && body.name != null) member.name = body.name;
+          member.role = body.role ?? member.role;
+          member.responsibilities = body.responsibilities ?? member.responsibilities;
 
           return ok(memberDto(member));
         }
 
         if (method === "delete") {
+          requireOwner(pid);
           if (
             sameId(
               member.userId,
@@ -1040,6 +1054,7 @@ export function installFakeServer({
             );
           }
 
+          if (s.tasks.some(t => sameId(t.projectId, pid) && !t.archived && t.status !== "Done" && sameId(t.assigneeId, member.id)) || s.components.some(c => sameId(c.projectId, pid) && !c.archived && sameId(c.ownerId, member.id))) fail(400, "Reassign unfinished tasks and owned sections before removing this member.");
           member.active = false;
 
           return ok({
@@ -1088,7 +1103,7 @@ export function installFakeServer({
             progress: body.progress || 0,
             ownerId: validateAssignee(
               pid,
-              body.ownerId
+              body.ownerId ?? (isOwner(pid) ? null : ownMember(pid)?.id)
             ),
             archived: false,
             createdAt: now(),
@@ -1155,6 +1170,7 @@ export function installFakeServer({
         }
 
         if (!m[2] && method === "put") {
+          if (body.ownerId !== undefined && !sameId(body.ownerId, component.ownerId)) requireOwner(pid);
           Object.assign(component, {
             name: required(
               body.name,
@@ -1178,7 +1194,7 @@ export function installFakeServer({
               component.type,
 
             ownerId:
-              body.ownerId === undefined
+              body.ownerId === undefined || sameId(body.ownerId, component.ownerId)
                 ? component.ownerId
                 : validateAssignee(
                     pid,
@@ -1190,6 +1206,7 @@ export function installFakeServer({
         }
 
         if (!m[2] && method === "delete") {
+          requireOwner(pid);
           component.archived = true;
 
           return ok({
@@ -1474,6 +1491,7 @@ export function installFakeServer({
           m[2] &&
           method === "patch"
         ) {
+          requireTaskUpdate(task);
           const previousStatus = task.status;
 
           task.status = body.status;
@@ -1495,6 +1513,9 @@ export function installFakeServer({
         }
 
         if (!m[2] && method === "put") {
+          requireTaskUpdate(task);
+          if (body.componentId != null && !sameId(body.componentId, task.componentId)) fail(400, "Task section cannot be changed.");
+          if (body.feedbackId != null && !sameId(body.feedbackId, task.feedbackId)) fail(400, "Task feedback cannot be changed.");
           Object.assign(task, {
             title: body.title ?? task.title,
 
@@ -1514,7 +1535,7 @@ export function installFakeServer({
                 : body.dueDate,
 
             assigneeId:
-              body.assigneeId === undefined
+              body.assigneeId === undefined || sameId(body.assigneeId, task.assigneeId)
                 ? task.assigneeId
                 : validateAssignee(
                     pid,
@@ -1526,6 +1547,7 @@ export function installFakeServer({
         }
 
         if (!m[2] && method === "delete") {
+          requireOwner(pid);
           task.archived = true;
 
           return ok({

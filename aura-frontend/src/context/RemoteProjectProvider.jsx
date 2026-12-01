@@ -1,300 +1,755 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+
 import { useAuth } from "./AuthContext";
 import { errorMessage } from "../services/apiClient";
-import { deriveRevisions, projectApi, toNumber } from "../services/projectApi";
+
+import {
+  deriveRevisions,
+  projectApi,
+  toNumber,
+} from "../services/projectApi";
+
+import {
+  getProjectPermissions,
+} from "../utils/projectPermissions";
+
 import { defaultSettings } from "../data/mockData";
 import { ProjectContext } from "./sharedProjectContext";
 
-/*
- * Project state backed by the Spring Boot API. It exposes exactly the same value as the localStorage
- * provider, so the pages do not care which one they are talking to.
- *
- * - Projects, components, feedback, tasks, members and history live on the server. After every change the
- *   affected project is reloaded, so the screen always shows what the server holds.
- * - Failed requests never throw into the pages; the message lands in `error` and is shown in a banner.
- * - A few things have no server endpoint yet and stay in this browser (localStorage): files and links,
- *   and settings. Member responsibilities and notifications use server endpoints.
- */
+const EMPTY = {
+  components: [],
+  revisions: [],
+  feedback: [],
+  feedbackHistory: [],
+  files: [],
+  history: [],
+  members: [],
+  submissions: [],
+  tasks: [],
+};
 
-const EMPTY = { components: [], revisions: [], feedback: [], feedbackHistory: [], files: [], history: [], members: [], submissions: [], tasks: [] };
+const uid = (prefix) =>
+  `${prefix}${Date.now().toString(36)}${Math.random()
+    .toString(36)
+    .slice(2, 6)}`;
 
-const uid = (p) => `${p}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const nowIso = () => new Date().toISOString();
-const clone = (v) => JSON.parse(JSON.stringify(v));
-const storageKeyFor = (user) => `aura_remote_v1:${user?.id}`;
+
+const clone = (value) =>
+  JSON.parse(JSON.stringify(value));
+
+const storageKeyFor = (user) =>
+  `aura_remote_v1:${user?.id}`;
+
+const normalizeEmail = (value) =>
+  String(value || "").trim().toLowerCase();
 
 const initialLocal = () => ({
   selectedId: null,
   settings: clone(defaultSettings),
-  notifications: [],
-  files: {}, // { [projectId]: [file, ...] }
-  responsibilities: {}, // { [projectId]: { [memberId]: [text, ...] } }
+  files: {},
 });
 
 function loadLocal(key) {
   try {
     const raw = localStorage.getItem(key);
+
     if (raw) {
       const saved = JSON.parse(raw);
       const base = initialLocal();
+
       return {
-        ...base,
-        ...saved,
+        selectedId: saved.selectedId ?? null,
+        files: saved.files || {},
+
         settings: {
           ...base.settings,
           ...saved.settings,
-          notify: { ...base.settings.notify, ...saved.settings?.notify },
-          privacy: { ...base.settings.privacy, ...saved.settings?.privacy },
+
+          notify: {
+            ...base.settings.notify,
+            ...saved.settings?.notify,
+          },
+
+          privacy: {
+            ...base.settings.privacy,
+            ...saved.settings?.privacy,
+          },
         },
       };
     }
   } catch {
-    /* corrupted storage: start fresh */
+    // Invalid browser storage.
   }
+
   return initialLocal();
 }
 
-const average = (list) => (list.length ? Math.round(list.reduce((s, c) => s + (c.progress || 0), 0) / list.length) : null);
-
-
 export function RemoteProjectProvider({ children }) {
   const { user, refreshUser } = useAuth();
-  const [storageKey] = useState(() => storageKeyFor(user));
-  const [local, setLocal] = useState(() => loadLocal(storageKey));
+
+  const [storageKey] = useState(
+    () => storageKeyFor(user)
+  );
+
+  const [local, setLocal] = useState(
+    () => loadLocal(storageKey)
+  );
+
   const [projects, setProjects] = useState([]);
   const [workspaces, setWorkspaces] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-
-  // notifications come from the server (deadlines, overdue tasks, new feedback, clarifications, assignments)
   const [notifications, setNotifications] = useState([]);
-  const loadNotifications = useCallback(async () => {
-    try {
-      setNotifications(await projectApi.listNotifications());
-    } catch {
-      /* keep the previous list if the request fails */
-    }
-  }, []);
-  useEffect(() => {
-    loadNotifications();
-    const timer = setInterval(loadNotifications, 60000);
-    return () => clearInterval(timer);
-  }, [loadNotifications]);
 
   const selectedId = local.selectedId;
+
   const selectedRef = useRef(selectedId);
+
+  const refreshVersions = useRef({});
+
   useEffect(() => {
     selectedRef.current = selectedId;
   }, [selectedId]);
 
-  // Keep browser-local files, settings and selection across reloads.
+  /* ==========================================
+     NOTIFICATIONS
+  ========================================== */
+
+  const loadNotifications = useCallback(async () => {
+    try {
+      setNotifications(
+        await projectApi.listNotifications()
+      );
+    } catch {
+      // Preserve existing notifications.
+    }
+  }, []);
+
+  useEffect(() => {
+    loadNotifications();
+
+    const timer = setInterval(
+      loadNotifications,
+      60000
+    );
+
+    return () => clearInterval(timer);
+  }, [loadNotifications]);
+
+  /* ==========================================
+     BROWSER-LOCAL PREFERENCES
+  ========================================== */
+
   useEffect(() => {
     try {
-      localStorage.setItem(storageKey, JSON.stringify(local));
+      localStorage.setItem(
+        storageKey,
+        JSON.stringify(local)
+      );
     } catch {
-      /* storage full or unavailable: keep working in memory */
+      // Browser storage may be unavailable.
     }
   }, [local, storageKey]);
 
-  /* ---------- loading from the server ---------- */
+  /* ==========================================
+     SERVER DATA
+  ========================================== */
+
   const loadProjects = useCallback(async () => {
     const list = await projectApi.listProjects();
+
     setProjects(list);
+
     return list;
   }, []);
 
-  // Reload one project (and its workspace). With no id, reloads the project list only.
   const refresh = useCallback(
     async (projectId) => {
       const id = projectId ?? selectedRef.current;
+
       if (!id) {
-        await loadProjects();
-        return;
+        return loadProjects();
       }
-      const [project, w] = await Promise.all([projectApi.getProject(id), projectApi.loadWorkspace(id)]);
+
+      const version =
+        (refreshVersions.current[id] || 0) + 1;
+
+      refreshVersions.current[id] = version;
+
+      const [project, workspaceData] =
+        await Promise.all([
+          projectApi.getProject(id),
+          projectApi.loadWorkspace(id),
+        ]);
+
+      // Ignore an older request if a newer refresh
+      // has already started for this project.
+      if (refreshVersions.current[id] !== version) {
+        return project;
+      }
+
       const workspace = {
-        components: w.components,
-        tasks: w.tasks,
-        members: w.members,
-        submissions: w.submissions,
-        history: w.history,
-        feedback: w.feedbackAll.filter((f) => f.status !== "Superseded"),
-        feedbackHistory: w.feedbackAll,
+        components: workspaceData.components,
+        tasks: workspaceData.tasks,
+        members: workspaceData.members,
+        submissions: workspaceData.submissions,
+        history: workspaceData.history,
+
+        feedback: workspaceData.feedbackAll.filter(
+          (feedback) => feedback.status !== "Superseded"
+        ),
+
+        feedbackHistory: workspaceData.feedbackAll,
       };
-      setProjects((list) => (list.some((p) => p.id === project.id) ? list.map((p) => (p.id === project.id ? project : p)) : [project, ...list]));
-      setWorkspaces((prev) => ({ ...prev, [id]: workspace }));
+
+      setProjects((list) =>
+        list.some((p) => p.id === project.id)
+          ? list.map((p) =>
+              p.id === project.id ? project : p
+            )
+          : [project, ...list]
+      );
+
+      setWorkspaces((previous) => ({
+        ...previous,
+        [id]: workspace,
+      }));
+
       loadNotifications();
+
+      return project;
     },
     [loadProjects, loadNotifications]
   );
 
   useEffect(() => {
     let cancelled = false;
+
     (async () => {
       try {
         const list = await projectApi.listProjects();
+
         if (cancelled) return;
+
         setProjects(list);
-        const sel = selectedRef.current;
-        if (sel && list.some((p) => p.id === sel)) await refresh(sel);
-        else if (sel) setLocal((l) => ({ ...l, selectedId: null }));
-      } catch (e) {
-        if (!cancelled) setError(errorMessage(e));
+
+        const selected = selectedRef.current;
+
+        if (
+          selected &&
+          list.some((p) => p.id === selected)
+        ) {
+          await refresh(selected);
+        } else if (selected) {
+          selectedRef.current = null;
+
+          setLocal((previous) => ({
+            ...previous,
+            selectedId: null,
+          }));
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(errorMessage(err));
+        }
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     })();
+
     return () => {
       cancelled = true;
     };
   }, [refresh]);
 
-  /* ---------- helpers ---------- */
-  // Runs a server change, then reloads. Returns the result, or null after showing the error.
-  const run = async (fn, { reload = true, list = false } = {}) => {
-    try {
-      const result = await fn();
-      setError("");
-      if (list) await loadProjects();
-      if (reload) await refresh();
-      return result ?? true;
-    } catch (e) {
-      setError(errorMessage(e));
-      return null;
-    }
+  /* ==========================================
+     REQUEST HANDLER
+  ========================================== */
+
+  const fail = (message) => {
+    setError(message);
+    return null;
   };
 
+  const run = async (
+    fn,
+    {
+      reload = true,
+      list = false,
+      projectId = selectedRef.current,
+    } = {}
+  ) => {
+    let result;
 
-  /* ---------- derived values ---------- */
-  const selectedProject = projects.find((p) => p.id === selectedId) || null;
-  const ws = (selectedProject && workspaces[selectedProject.id]) || EMPTY;
-  const files = [...(ws.submissions || []), ...((selectedProject && local.files[selectedProject.id]) || [])];
+    try {
+      result = await fn();
+      setError("");
+    } catch (err) {
+      setError(errorMessage(err));
+      return null;
+    }
+
+    // A successful mutation must not be reported as
+    // failed merely because a later refresh fails.
+    try {
+      if (list) {
+        await loadProjects();
+      }
+
+      if (reload && projectId) {
+        await refresh(projectId);
+      }
+    } catch (err) {
+      setError(
+        `Saved, but the workspace could not refresh. ${
+          errorMessage(err)
+        }`
+      );
+    }
+
+    return result ?? true;
+  };
+
+  /* ==========================================
+     DERIVED WORKSPACE
+  ========================================== */
+
+  const selectedProject =
+    projects.find((p) => p.id === selectedId) || null;
+
+  const ws =
+    (
+      selectedProject &&
+      workspaces[selectedProject.id]
+    ) || EMPTY;
+
+  const files = [
+    ...(ws.submissions || []),
+    ...(
+      (
+        selectedProject &&
+        local.files[selectedProject.id]
+      ) || []
+    ),
+  ];
+
+  const permissions = getProjectPermissions(
+    user,
+    selectedProject,
+    ws.members
+  );
 
   const data = {
     user,
     notifications,
-    project: selectedProject ? { ...selectedProject, adviser: selectedProject.professor } : {},
+
+    project: selectedProject
+      ? {
+          ...selectedProject,
+          adviser: selectedProject.professor,
+        }
+      : {},
+
     ...EMPTY,
     ...ws,
-    revisions: deriveRevisions(ws.components, ws.tasks),
+
+    revisions: deriveRevisions(
+      ws.components,
+      ws.tasks
+    ),
+
     files,
   };
 
-  const compName = (id) => ws.components.find((c) => c.id === id)?.name ?? "—";
-  const memberName = (id) => ws.members.find((m) => m.id === id)?.name ?? "—";
+  const compName = (id) =>
+    ws.components.find(
+      (component) => component.id === String(id)
+    )?.name || "—";
 
-  const projectProgress = (p) => {
-    const w = workspaces[p.id];
-    return (w && average(w.components)) ?? p.progress ?? 0;
+  const memberName = (id) => {
+    if (!id) return "Unassigned";
+
+    const member = ws.members.find(
+      (m) => m.id === String(id)
+    );
+
+    if (member) return member.name;
+
+    const historicalTask = ws.tasks.find(
+      (task) =>
+        task.assignee === String(id) &&
+        task.assigneeName
+    );
+
+    return historicalTask?.assigneeName ||
+      "Former member";
   };
 
+  const projectProgress = (project) =>
+    project?.progress ?? 0;
+
   const sid = () => selectedRef.current;
+
   const patchLocalProject = (fn) =>
-    setLocal((l) => {
+    setLocal((previous) => {
       const id = sid();
-      return id ? fn(l, id) : l;
+
+      return id ? fn(previous, id) : previous;
     });
 
-  /* ---------- actions (same names as the localStorage provider) ---------- */
-  const actions = {
-    reload: () => run(() => Promise.resolve(), { list: true }),
+  const isOwnerOf = (projectId) => {
+    const project = projects.find(
+      (p) => p.id === String(projectId)
+    );
 
-    /* projects */
-    addProject: (form) =>
+    return Boolean(
+      project &&
+      user?.id != null &&
+      project.ownerId === String(user.id)
+    );
+  };
+
+  const createTaskForComponent = (
+    componentId,
+    title
+  ) =>
+    projectApi.createTask(sid(), {
+      title: String(title).trim(),
+      componentId: toNumber(componentId),
+      assigneeId: toNumber(
+        permissions.defaultAssignee
+      ),
+      priority: "Medium",
+      status: "To Do",
+    });
+
+  /* ==========================================
+     PROJECT ACTIONS
+  ========================================== */
+
+  const actions = {
+    reload: () =>
       run(
+        () => Promise.resolve(),
+        { list: true }
+      ),
+
+    addProject: (form) => {
+      const rawMembers = Array.isArray(form.members)
+        ? form.members
+        : String(form.members || "").split(",");
+
+      const emails = [
+        ...new Set(
+          rawMembers
+            .map((member) =>
+              normalizeEmail(
+                typeof member === "object"
+                  ? member.email
+                  : member
+              )
+            )
+            .filter(Boolean)
+        ),
+      ];
+
+      const invalidEmail = emails.find(
+        (email) =>
+          !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+      );
+
+      if (invalidEmail) {
+        return fail(
+          `Enter a registered email address instead of "${invalidEmail}".`
+        );
+      }
+
+      return run(
         () =>
           projectApi.createProject({
             title: form.title,
+            type: form.type || "",
+            startDate: form.startDate || "",
             status: form.status || "Pending",
             description: form.description || "",
             semester: form.semester || "",
             subjectSection: form.subjectSection || "",
             adviser: form.professor || "",
             deadline: form.deadline || null,
-            members: form.members || [],
+            members: emails,
           }),
-        { reload: false, list: true }
-      ),
+        {
+          reload: false,
+          list: true,
+        }
+      );
+    },
 
-    updateProject: (id, patch) =>
-      run(
-        async () => {
-          const cur = projects.find((p) => p.id === id);
-          const pick = (k) => (k in patch ? patch[k] : cur[k]);
-          await projectApi.updateProject(id, {
+    updateProject: (id, patch) => {
+      if (!isOwnerOf(id)) {
+        return fail(
+          "Only the project owner can edit project settings."
+        );
+      }
+
+      const current = projects.find(
+        (p) => p.id === String(id)
+      );
+
+      if (!current) {
+        return fail("Project not found.");
+      }
+
+      const pick = (key) =>
+        key in patch ? patch[key] : current[key];
+
+      return run(
+        () =>
+          projectApi.updateProject(id, {
             title: pick("title"),
-            type: cur.type,
+            type: pick("type"),
             adviser: pick("professor"),
-            startDate: cur.startDate,
+            startDate: pick("startDate"),
             description: pick("description"),
             semester: pick("semester"),
             subjectSection: pick("subjectSection"),
             deadline: pick("deadline") || null,
             status: pick("status"),
-          });
-          if (patch.members) {
-            const current = await projectApi.listMembers(id);
-            const wanted = patch.members.map((n) => n.trim()).filter(Boolean);
-            const has = (name) => current.some((m) => m.name.toLowerCase() === name.toLowerCase());
-            for (const name of wanted) if (!has(name)) await projectApi.addMember(id, { name });
-            for (const m of current) {
-              const keep = wanted.some((n) => n.toLowerCase() === m.name.toLowerCase()) || m.userId === String(user?.id);
-              if (!keep) await projectApi.removeMember(id, m.id);
-            }
-          }
-        },
-        { reload: id === sid(), list: true }
-      ),
+          }),
+        {
+          projectId: String(id),
+          reload: String(id) === sid(),
+          list: true,
+        }
+      );
+    },
 
     deleteProject: async (id) => {
-      const ok = await run(() => projectApi.deleteProject(id), { reload: false, list: true });
-      if (ok) setLocal((l) => (l.selectedId === id ? { ...l, selectedId: null } : l));
+      if (!isOwnerOf(id)) {
+        return fail(
+          "Only the project owner can archive this project."
+        );
+      }
+
+      const ok = await run(
+        () => projectApi.deleteProject(id),
+        {
+          reload: false,
+          list: true,
+        }
+      );
+
+      if (ok !== null) {
+        const projectId = String(id);
+
+        if (sid() === projectId) {
+          selectedRef.current = null;
+        }
+
+        setLocal((previous) =>
+          previous.selectedId === projectId
+            ? {
+                ...previous,
+                selectedId: null,
+              }
+            : previous
+        );
+
+        setProjects((list) =>
+          list.filter((p) => p.id !== projectId)
+        );
+
+        setWorkspaces((previous) => {
+          const next = { ...previous };
+          delete next[projectId];
+          return next;
+        });
+      }
+
       return ok;
     },
 
-    /* components */
-    addComponent: (form) =>
-      run(() =>
+    /* ========================================
+       COMPONENT ACTIONS
+    ======================================== */
+
+    addComponent: (form) => {
+      if (!permissions.canCreateComponent) {
+        return fail("Project access is required.");
+      }
+
+      return run(() =>
         projectApi.createComponent(sid(), {
           name: form.name,
           description: form.description || "",
+          type: form.type || null,
           dueDate: form.due || null,
           ownerId: toNumber(form.owner),
           progress: Number(form.progress) || 0,
           status: form.status || "Pending",
         })
-      ),
-
-    updateComponent: (id, patch) =>
-      run(async () => {
-        const cur = ws.components.find((c) => c.id === id);
-        await projectApi.updateComponent(sid(), id, {
-          name: patch.name ?? cur.name,
-          description: patch.description ?? cur.description,
-          dueDate: (patch.due ?? cur.due) || null,
-          progress: Number(patch.progress ?? cur.progress) || 0,
-          ownerId: toNumber("owner" in patch ? patch.owner : cur.owner),
-        });
-        if (patch.status && patch.status !== cur.status) await projectApi.setComponentStatus(sid(), id, patch.status);
-      }),
-
-    deleteComponent: (id) => run(() => projectApi.deleteComponent(sid(), id)),
-
-    // The adviser has no account: "approval" is recorded as the component's status.
-    requestApproval: (id) => run(() => projectApi.setComponentStatus(sid(), id, "Submitted", "Adviser approval requested")),
-
-    setApproval: (id, approval) => {
-      const status = { Approved: "Approved", Rejected: "For Revision", Pending: "Under Review" }[approval] ?? "Pending";
-      return run(() => projectApi.setComponentStatus(sid(), id, status, `Adviser decision: ${approval}`));
+      );
     },
 
-    /* feedback */
-    // The instructor changed their instructions: keeps the old version and records a new one.
-    reviseFeedback: (id, { text, reason }) =>
-      run(() => projectApi.reviseFeedback(sid(), id, { text: text.trim(), reason: reason?.trim() || null })),
+    updateComponent: (id, patch) => {
+      if (!permissions.canEditComponent) {
+        return fail("Project access is required.");
+      }
 
-    // Documents a change the group made in response to feedback (shows up in Revision History).
-    recordRevision: ({ feedbackId, taskId, componentId, summary }) =>
+      const current = ws.components.find(
+        (component) => component.id === id
+      );
+
+      if (!current) {
+        return fail("Component not found.");
+      }
+
+      return run(async () => {
+        const result = await projectApi.updateComponent(
+          sid(),
+          id,
+          {
+            name: patch.name ?? current.name,
+
+            description:
+              patch.description ?? current.description,
+
+            type: patch.type ?? current.type,
+
+            dueDate:
+              (patch.due ?? current.due) || null,
+
+            progress:
+              Number(
+                patch.progress ?? current.progress
+              ) || 0,
+
+            ownerId: toNumber(
+              "owner" in patch
+                ? patch.owner
+                : current.owner
+            ),
+          }
+        );
+
+        if (
+          patch.status &&
+          patch.status !== current.status
+        ) {
+          return projectApi.setComponentStatus(
+            sid(),
+            id,
+            patch.status
+          );
+        }
+
+        return result;
+      });
+    },
+
+    deleteComponent: (id) => {
+      if (!permissions.canArchiveComponent) {
+        return fail(
+          "Only the project owner can archive components."
+        );
+      }
+
+      return run(() =>
+        projectApi.deleteComponent(sid(), id)
+      );
+    },
+
+    requestApproval: (id) =>
+      run(() =>
+        projectApi.setComponentStatus(
+          sid(),
+          id,
+          "Submitted",
+          "Adviser approval requested"
+        )
+      ),
+
+    setApproval: (id, approval) => {
+      const status = {
+        Approved: "Approved",
+        Rejected: "For Revision",
+        Pending: "Under Review",
+      }[approval] ?? "Pending";
+
+      return run(() =>
+        projectApi.setComponentStatus(
+          sid(),
+          id,
+          status,
+          `Adviser decision: ${approval}`
+        )
+      );
+    },
+
+    /* ========================================
+       FEEDBACK ACTIONS
+    ======================================== */
+
+    addFeedback: ({
+      componentId,
+      type,
+      givenBy,
+      text,
+      clarifiesFeedbackId,
+    }) =>
+      run(() =>
+        projectApi.createFeedback(sid(), {
+          componentId: toNumber(componentId),
+          type,
+          text: text.trim(),
+          givenBy: givenBy?.trim() || null,
+
+          clarifiesFeedbackId:
+            toNumber(clarifiesFeedbackId),
+        })
+      ),
+
+    reviseFeedback: (id, { text, reason }) =>
+      run(() =>
+        projectApi.reviseFeedback(sid(), id, {
+          text: text.trim(),
+          reason: reason?.trim() || null,
+        })
+      ),
+
+    addReply: (feedbackId, text) =>
+      run(() =>
+        projectApi.addReply(
+          sid(),
+          feedbackId,
+          text
+        )
+      ),
+
+    setFeedbackStatus: (id, status) =>
+      run(() =>
+        projectApi.setFeedbackStatus(
+          sid(),
+          id,
+          status
+        )
+      ),
+
+    recordRevision: ({
+      feedbackId,
+      taskId,
+      componentId,
+      summary,
+    }) =>
       run(() =>
         projectApi.recordRevision(sid(), {
           feedbackId: toNumber(feedbackId),
@@ -304,147 +759,718 @@ export function RemoteProjectProvider({ children }) {
         })
       ),
 
-    addReply: (feedbackId, text) => run(() => projectApi.addReply(sid(), feedbackId, text)),
+    /* ========================================
+       REVISION ACTIONS
+    ======================================== */
 
-    setFeedbackStatus: (id, status) => run(() => projectApi.setFeedbackStatus(sid(), id, status)),
+    addRevision: ({
+      componentId,
+      title,
+      tasks = [],
+    }) => {
+      if (!permissions.canCreateTask) {
+        return fail("Project access is required.");
+      }
 
-    /* revisions: one per component, a checklist of that component's tasks */
-    addRevision: ({ componentId, title, tasks = [] }) =>
-      run(async () => {
-        const titles = tasks.length ? tasks : [title];
-        for (const t of titles) await projectApi.createTask(sid(), { title: t, componentId: toNumber(componentId) });
-      }),
+      return run(async () => {
+        const titles = tasks.length
+          ? tasks
+          : [title];
 
-    addRevisionTask: (revisionId, text) => run(() => projectApi.createTask(sid(), { title: text, componentId: toNumber(revisionId) })),
-
-    toggleTask: (revisionId, taskId) => {
-      const t = ws.tasks.find((x) => x.id === taskId);
-      if (!t) return null;
-      return run(() => projectApi.setTaskStatus(sid(), taskId, t.status === "Done" ? "To Do" : "Done"));
+        for (const text of titles) {
+          if (String(text || "").trim()) {
+            await createTaskForComponent(
+              componentId,
+              text
+            );
+          }
+        }
+      });
     },
 
-    setRevisionStatus: (id, status) => run(() => projectApi.setComponentStatus(sid(), id, status)),
-
-    /* next actions: tasks, optionally linked to a feedback item */
-    setTaskStatus: (id, status) => run(() => projectApi.setTaskStatus(sid(), id, status)),
-
-    deleteTask: (id) => run(() => projectApi.deleteTask(sid(), id)),
-
-    /* team */
-    addMember: ({ name, role = "Member", email = "" }) =>
-      run(() => projectApi.addMember(sid(), { name: name.trim(), role, email: email.trim() || null })),
-
-    setFileComponent: (fileId, componentId) =>
-      patchLocalProject((l, id) => ({
-        ...l,
-        files: { ...l.files, [id]: (l.files[id] || []).map((f) => (f.id === fileId ? { ...f, componentId } : f)) },
-      })),
-
-    addFeedback: ({ componentId, type, givenBy, text, clarifiesFeedbackId }) =>
-      run(() =>
-        projectApi.createFeedback(sid(), {
-          componentId: toNumber(componentId),
-          type,
-          text: text.trim(),
-          givenBy: givenBy?.trim() || null,
-          clarifiesFeedbackId: toNumber(clarifiesFeedbackId),
-        })
-      ),
-
-    addTask: async ({ title, assignee = "", componentId = "", due = "", feedbackId = "", status = "To Do", priority = "Medium" }) => {
-      if (!feedbackId && !componentId) {
-        setError("Choose a component (or open a feedback item) for this task.");
-        return null;
+    addRevisionTask: (revisionId, text) => {
+      if (!permissions.canCreateTask) {
+        return fail("Project access is required.");
       }
-      const body = { title: title.trim(), assigneeId: toNumber(assignee), dueDate: due || null, status, priority };
+
       return run(() =>
-        feedbackId
-          ? projectApi.createFeedbackTask(sid(), feedbackId, body)
-          : projectApi.createTask(sid(), { ...body, componentId: toNumber(componentId) })
+        createTaskForComponent(
+          revisionId,
+          text
+        )
       );
     },
 
-    updateTask: (id, patch) =>
-      run(() => {
-        const t = ws.tasks.find((x) => x.id === id);
-        return projectApi.updateTask(sid(), id, {
-          title: patch.title ?? t.title,
-          description: patch.description ?? t.description,
-          assigneeId: toNumber("assignee" in patch ? patch.assignee : t.assignee),
-          dueDate: ("due" in patch ? patch.due : t.due) || null,
-          priority: patch.priority ?? t.priority,
-        });
-      }),
+    toggleTask: (revisionId, taskId) => {
+      const task = ws.tasks.find(
+        (t) => t.id === taskId
+      );
 
-    addResponsibility: (memberId, text) => {
-      const m = ws.members.find((x) => x.id === memberId);
-      const next = [...(m?.responsibilities || []), text].join("\n");
-      return run(() => projectApi.updateMember(sid(), memberId, { responsibilities: next }));
+      if (!task) {
+        return fail("Task not found.");
+      }
+
+      if (!permissions.canUpdateTask(task)) {
+        return fail(
+          "You can only update tasks assigned to you."
+        );
+      }
+
+      return run(() =>
+        projectApi.setTaskStatus(
+          sid(),
+          taskId,
+          task.status === "Done"
+            ? "To Do"
+            : "Done"
+        )
+      );
     },
 
-    addFile: ({ kind, name, url, size, componentId }) => {
-      if (componentId && kind !== "reference") {
-        return run(() => projectApi.addSubmission(sid(), componentId, { reference: url || name, notes: name }));
+    setRevisionStatus: (id, status) =>
+      run(() =>
+        projectApi.setComponentStatus(
+          sid(),
+          id,
+          status
+        )
+      ),
+
+    /* ========================================
+       TASK ACTIONS
+    ======================================== */
+
+    addTask: ({
+      title,
+      description = "",
+      assignee = "",
+      componentId = "",
+      due = "",
+      feedbackId = "",
+      status = "To Do",
+      priority = "Medium",
+    }) => {
+      if (!permissions.canCreateTask) {
+        return fail("Project access is required.");
       }
-      const f = { id: uid("x"), kind, name, url, size, componentId, addedBy: user?.fullName || "You", date: nowIso() };
-      patchLocalProject((l, id) => ({ ...l, files: { ...l.files, [id]: [f, ...(l.files[id] || [])] } }));
+
+      if (!String(title || "").trim()) {
+        return fail("Enter a task title.");
+      }
+
+      if (!feedbackId && !componentId) {
+        return fail(
+          "Choose a component or feedback item for this task."
+        );
+      }
+
+      const assignedMember =
+        !permissions.isOwner && !assignee
+          ? permissions.defaultAssignee
+          : assignee;
+
+      if (
+        !permissions.canAssignTaskTo(assignedMember)
+      ) {
+        return fail(
+          "You cannot assign this task to the selected member."
+        );
+      }
+
+      const body = {
+        title: title.trim(),
+        description: description.trim(),
+        assigneeId: toNumber(assignedMember),
+        dueDate: due || null,
+        status,
+        priority,
+      };
+
+      return run(() =>
+        feedbackId
+          ? projectApi.createFeedbackTask(
+              sid(),
+              feedbackId,
+              body
+            )
+          : projectApi.createTask(sid(), {
+              ...body,
+              componentId: toNumber(componentId),
+            })
+      );
+    },
+
+    
+updateTask: (id, patch) => {
+  const task = ws.tasks.find(
+    (item) =>
+      String(item.id) === String(id)
+  );
+
+  if (!task) {
+    return fail("Task not found.");
+  }
+
+  if (!permissions.canUpdateTask(task)) {
+    return fail(
+      "You can only update tasks assigned to you."
+    );
+  }
+
+  const assignee =
+    "assignee" in patch
+      ? patch.assignee
+      : task.assignee;
+
+  const previousAssignee =
+    String(task.assignee ?? "");
+
+  const nextAssignee =
+    String(assignee ?? "");
+
+  const assignmentChanged =
+    previousAssignee !== nextAssignee;
+
+  if (
+    assignmentChanged &&
+    !permissions.canAssignTaskTo(assignee)
+  ) {
+    return fail(
+      "You cannot assign this task to the selected member."
+    );
+  }
+
+  const title = String(
+    patch.title ?? task.title ?? ""
+  ).trim();
+
+  if (!title) {
+    return fail(
+      "Task title cannot be empty."
+    );
+  }
+
+  const projectId = sid();
+
+  return run(() =>
+    projectApi.updateTask(
+      projectId,
+      id,
+      {
+        title,
+
+        description:
+          patch.description ??
+          task.description ??
+          "",
+
+        assigneeId:
+          toNumber(assignee),
+
+        dueDate:
+          (
+            "due" in patch
+              ? patch.due
+              : task.due
+          ) || null,
+
+        priority:
+          patch.priority ??
+          task.priority ??
+          "Medium",
+      }
+    )
+  );
+},
+
+
+    setTaskStatus: (id, status) => {
+      const task = ws.tasks.find(
+        (t) => t.id === id
+      );
+
+      if (!task) {
+        return fail("Task not found.");
+      }
+
+      if (!permissions.canUpdateTask(task)) {
+        return fail(
+          "You can only update tasks assigned to you."
+        );
+      }
+
+      return run(() =>
+        projectApi.setTaskStatus(
+          sid(),
+          id,
+          status
+        )
+      );
+    },
+
+    deleteTask: (id) => {
+      if (!permissions.canDeleteTask) {
+        return fail(
+          "Only the project owner can delete tasks."
+        );
+      }
+
+      return run(() =>
+        projectApi.deleteTask(sid(), id)
+      );
+    },
+
+    /* ========================================
+       MEMBERSHIP ACTIONS
+    ======================================== */
+
+    addMember: ({
+      email,
+      role = "Member",
+      responsibilities,
+    }) => {
+      if (!permissions.canManageMembers) {
+        return fail(
+          "Only the project owner can add members."
+        );
+      }
+
+      const normalizedEmail =
+        normalizeEmail(email);
+
+      if (!normalizedEmail) {
+        return fail(
+          "Enter a registered AURA email address."
+        );
+      }
+
+      return run(() =>
+        projectApi.addMember(sid(), {
+          email: normalizedEmail,
+          role,
+
+          ...(responsibilities !== undefined
+            ? {
+                responsibilities: Array.isArray(
+                  responsibilities
+                )
+                  ? responsibilities.join("\n")
+                  : responsibilities,
+              }
+            : {}),
+        })
+      );
+    },
+
+    updateMember: (memberId, patch) => {
+      if (!permissions.canManageMembers) {
+        return fail(
+          "Only the project owner can edit members."
+        );
+      }
+
+      const body = {};
+
+      if ("role" in patch) {
+        body.role = patch.role;
+      }
+
+      if ("name" in patch) {
+        body.name = patch.name;
+      }
+
+      if ("email" in patch) {
+        body.email = normalizeEmail(patch.email);
+      }
+
+      if ("responsibilities" in patch) {
+        body.responsibilities = Array.isArray(
+          patch.responsibilities
+        )
+          ? patch.responsibilities.join("\n")
+          : patch.responsibilities;
+      }
+
+      return run(() =>
+        projectApi.updateMember(
+          sid(),
+          memberId,
+          body
+        )
+      );
+    },
+
+    linkMember: (memberId, email) => {
+      if (!permissions.canManageMembers) {
+        return fail(
+          "Only the project owner can link member accounts."
+        );
+      }
+
+      const normalizedEmail =
+        normalizeEmail(email);
+
+      if (!normalizedEmail) {
+        return fail(
+          "Enter a registered AURA email address."
+        );
+      }
+
+      return run(() =>
+        projectApi.updateMember(
+          sid(),
+          memberId,
+          { email: normalizedEmail }
+        )
+      );
+    },
+
+    removeMember: (memberId) => {
+      const member = ws.members.find(
+        (m) => m.id === memberId
+      );
+
+      if (!permissions.canRemoveMember(member)) {
+        return fail(
+          "This member cannot be removed."
+        );
+      }
+
+      return run(() =>
+        projectApi.removeMember(
+          sid(),
+          memberId
+        )
+      );
+    },
+
+    /* ========================================
+       RESPONSIBILITIES
+    ======================================== */
+
+    setResponsibilities: (
+      memberId,
+      responsibilities
+    ) => {
+      if (!permissions.canManageResponsibilities) {
+        return fail(
+          "Only the project owner can manage responsibilities."
+        );
+      }
+
+      const next = [
+        ...new Set(
+          responsibilities
+            .map((text) => String(text).trim())
+            .filter(Boolean)
+        ),
+      ].join("\n");
+
+      if (next.length > 2000) {
+        return fail(
+          "Responsibilities must not exceed 2000 characters."
+        );
+      }
+
+      return run(() =>
+        projectApi.updateMember(
+          sid(),
+          memberId,
+          { responsibilities: next }
+        )
+      );
+    },
+
+    addResponsibility: (memberId, text) => {
+      const member = ws.members.find(
+        (m) => m.id === memberId
+      );
+
+      if (!member) {
+        return fail("Member not found.");
+      }
+
+      const value = String(text || "").trim();
+
+      if (!value) {
+        return fail("Enter a responsibility.");
+      }
+
+      return actions.setResponsibilities(
+        memberId,
+        [
+          ...(member.responsibilities || []),
+          value,
+        ]
+      );
+    },
+
+    updateResponsibility: (
+      memberId,
+      index,
+      text
+    ) => {
+      const member = ws.members.find(
+        (m) => m.id === memberId
+      );
+
+      if (!member) {
+        return fail("Member not found.");
+      }
+
+      const value = String(text || "").trim();
+
+      if (!value) {
+        return fail(
+          "A responsibility cannot be empty."
+        );
+      }
+
+      const next = [
+        ...(member.responsibilities || []),
+      ];
+
+      if (index < 0 || index >= next.length) {
+        return fail("Responsibility not found.");
+      }
+
+      next[index] = value;
+
+      return actions.setResponsibilities(
+        memberId,
+        next
+      );
+    },
+
+    removeResponsibility: (memberId, index) => {
+      const member = ws.members.find(
+        (m) => m.id === memberId
+      );
+
+      if (!member) {
+        return fail("Member not found.");
+      }
+
+      return actions.setResponsibilities(
+        memberId,
+        (member.responsibilities || []).filter(
+          (_, i) => i !== index
+        )
+      );
+    },
+
+    /* ========================================
+       FILES AND SUBMISSIONS
+    ======================================== */
+
+    setFileComponent: (fileId, componentId) =>
+      patchLocalProject((previous, id) => ({
+        ...previous,
+
+        files: {
+          ...previous.files,
+
+          [id]: (previous.files[id] || []).map(
+            (file) =>
+              file.id === fileId
+                ? { ...file, componentId }
+                : file
+          ),
+        },
+      })),
+
+    addFile: ({
+      kind,
+      name,
+      url,
+      size,
+      componentId,
+    }) => {
+      if (componentId && kind !== "reference") {
+        return run(() =>
+          projectApi.addSubmission(
+            sid(),
+            componentId,
+            {
+              reference: url || name,
+              notes: name,
+            }
+          )
+        );
+      }
+
+      const file = {
+        id: uid("x"),
+        kind,
+        name,
+        url,
+        size,
+        componentId,
+        addedBy: user?.fullName || "You",
+        date: nowIso(),
+      };
+
+      patchLocalProject((previous, id) => ({
+        ...previous,
+
+        files: {
+          ...previous.files,
+
+          [id]: [
+            file,
+            ...(previous.files[id] || []),
+          ],
+        },
+      }));
+
       return undefined;
     },
 
     removeFile: (fileId) =>
-      patchLocalProject((l, id) => ({ ...l, files: { ...l.files, [id]: (l.files[id] || []).filter((f) => f.id !== fileId) } })),
+      patchLocalProject((previous, id) => ({
+        ...previous,
 
-    /* Server-backed notifications */
+        files: {
+          ...previous.files,
+
+          [id]: (previous.files[id] || []).filter(
+            (file) => file.id !== fileId
+          ),
+        },
+      })),
+
+    /* ========================================
+       NOTIFICATION ACTIONS
+    ======================================== */
+
     markRead: async (id) => {
       try {
         await projectApi.markNotificationRead(id);
-        setNotifications((list) => list.map((n) => n.id === id ? { ...n, read: true } : n));
+
+        setNotifications((list) =>
+          list.map((notification) =>
+            notification.id === id
+              ? { ...notification, read: true }
+              : notification
+          )
+        );
+
         setError("");
+
         return true;
       } catch (err) {
-        setError(errorMessage(err));
-        return null;
+        return fail(errorMessage(err));
       }
     },
 
     markAllRead: async (category) => {
-      const ids = notifications.filter((n) => !n.read && (!category || n.category === category)).map((n) => n.id);
-      try {
-        const results = await Promise.allSettled(ids.map((id) => projectApi.markNotificationRead(id)));
-        const successfulIds = new Set(ids.filter((_, index) => results[index].status === "fulfilled"));
-        setNotifications((list) => list.map((n) => successfulIds.has(n.id) ? { ...n, read: true } : n));
-        if (successfulIds.size !== ids.length) {
-          setError("Some notifications could not be marked as read.");
-          return null;
-        }
-        setError("");
-        return true;
-      } catch (err) {
-        setError(errorMessage(err));
-        return null;
+      const ids = notifications
+        .filter(
+          (notification) =>
+            !notification.read &&
+            (
+              !category ||
+              notification.category === category
+            )
+        )
+        .map((notification) => notification.id);
+
+      const results = await Promise.allSettled(
+        ids.map((id) =>
+          projectApi.markNotificationRead(id)
+        )
+      );
+
+      const successfulIds = new Set(
+        ids.filter(
+          (_, index) =>
+            results[index].status === "fulfilled"
+        )
+      );
+
+      setNotifications((list) =>
+        list.map((notification) =>
+          successfulIds.has(notification.id)
+            ? { ...notification, read: true }
+            : notification
+        )
+      );
+
+      if (successfulIds.size !== ids.length) {
+        return fail(
+          "Some notifications could not be marked as read."
+        );
       }
+
+      setError("");
+
+      return true;
     },
 
-    /* settings */
-    updateSettings: (patch) =>
-      setLocal((l) => ({ ...l, settings: typeof patch === "function" ? patch(l.settings) : { ...l.settings, ...patch } })),
+    /* ========================================
+       USER PREFERENCES
+    ======================================== */
 
-    // Clears only what is stored in this browser. Projects on the server are untouched.
+    updateSettings: (patch) =>
+      setLocal((previous) => ({
+        ...previous,
+
+        settings:
+          typeof patch === "function"
+            ? patch(previous.settings)
+            : {
+                ...previous.settings,
+                ...patch,
+              },
+      })),
+
     resetData: () => {
-      setLocal((l) => ({ ...initialLocal(), selectedId: l.selectedId }));
-      refresh().catch((e) => setError(errorMessage(e)));
+      setLocal((previous) => ({
+        ...initialLocal(),
+        selectedId: previous.selectedId,
+      }));
+
+      refresh().catch((err) =>
+        setError(errorMessage(err))
+      );
     },
   };
 
-  const setSelectedProject = (p) => {
-    const id = p ? p.id : null;
-    setLocal((l) => ({ ...l, selectedId: id }));
+  /* ==========================================
+     PROJECT SELECTION
+  ========================================== */
+
+  const setSelectedProject = (project) => {
+    const id = project ? String(project.id) : null;
+
     selectedRef.current = id;
-    if (id) refresh(id).catch((e) => setError(errorMessage(e)));
+
+    setLocal((previous) => ({
+      ...previous,
+      selectedId: id,
+    }));
+
+    setError("");
+
+    if (id) {
+      refresh(id).catch((err) =>
+        setError(errorMessage(err))
+      );
+    }
   };
 
   if (loading) {
-    return <div style={{ padding: 48, textAlign: "center", color: "#64748b" }}>Loading your projects…</div>;
+    return (
+      <div
+        style={{
+          padding: 48,
+          textAlign: "center",
+          color: "#64748b",
+        }}
+      >
+        Loading your projects...
+      </div>
+    );
   }
 
   return (
@@ -453,18 +1479,25 @@ export function RemoteProjectProvider({ children }) {
         data,
         user,
         setUser: refreshUser,
+
         settings: local.settings,
         setSettings: actions.updateSettings,
+
         projects,
         selectedProject,
         setSelectedProject,
+
         projectProgress,
         compName,
         memberName,
+
+        permissions,
         actions,
+
         remote: true,
         loading,
         error,
+
         clearError: () => setError(""),
       }}
     >

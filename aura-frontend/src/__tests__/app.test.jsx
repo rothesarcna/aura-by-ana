@@ -1,4 +1,4 @@
-﻿import {
+import {
   cleanup,
   fireEvent,
   render,
@@ -657,10 +657,33 @@ describe("feedback and next actions", () => {
       "/dashboard/feedback/add"
     );
 
-    await ui.type(
+    const component = server.components.find(
+      (entry) =>
+        entry.projectId === TEST_PROJECT_ID &&
+        !entry.archived
+    );
+
+    expect(component).toBeDefined();
+
+    const sectionSelect =
+      await screen.findByLabelText(/Project section/);
+
+    await ui.selectOptions(
+      sectionSelect,
+      String(component.id)
+    );
+
+    expect(sectionSelect).toHaveValue(
+      String(component.id)
+    );
+
+    const feedbackInput =
       await screen.findByPlaceholderText(
         /What needs to change/
-      ),
+      );
+
+    await ui.type(
+      feedbackInput,
       "Objectives are too broad."
     );
 
@@ -670,30 +693,42 @@ describe("feedback and next actions", () => {
       })
     );
 
-    const feedbackCard =
-      await screen.findByText(
-        "Objectives are too broad.",
-        {
-          selector: "p",
-        }
+    const actionInput =
+      await screen.findByPlaceholderText(
+        /Rewrite the research objectives/
       );
 
-    expect(
-      screen.getAllByText(
-        "No next action yet"
-      ).length
-    ).toBeGreaterThan(0);
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          "Objectives are too broad.",
+          { selector: "p.fb-text" }
+        )
+      ).toBeInTheDocument();
+    });
 
-    await ui.click(feedbackCard);
+    const feedback = server.feedback.find(
+      (entry) =>
+        entry.projectId === TEST_PROJECT_ID &&
+        entry.text === "Objectives are too broad."
+    );
+
+    expect(feedback).toBeDefined();
+
+    expect(feedback.componentId).toBe(
+      component.id
+    );
 
     expect(
-      await screen.findByText(/Next actions/)
-    ).toBeInTheDocument();
+      server.tasks.filter(
+        (entry) =>
+          entry.feedbackId === feedback.id &&
+          !entry.archived
+      )
+    ).toHaveLength(0);
 
     await ui.type(
-      screen.getByPlaceholderText(
-        /Rewrite the objectives/
-      ),
+      actionInput,
       "Rewrite objectives"
     );
 
@@ -703,20 +738,14 @@ describe("feedback and next actions", () => {
       })
     );
 
-    expect(
-      await screen.findByText(
-        "Rewrite objectives"
-      )
-    ).toBeInTheDocument();
-
-    const feedback = server.feedback.find(
-      (entry) =>
-        entry.projectId === TEST_PROJECT_ID &&
-        entry.text ===
-          "Objectives are too broad."
-    );
-
-    expect(feedback).toBeDefined();
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          "Rewrite objectives",
+          { selector: "strong" }
+        )
+      ).toBeInTheDocument();
+    });
 
     const task = server.tasks.find(
       (entry) =>
@@ -730,6 +759,8 @@ describe("feedback and next actions", () => {
     expect(task.componentId).toBe(
       feedback.componentId
     );
+
+    expect(task.status).toBe("To Do");
   });
 });
 
@@ -773,14 +804,22 @@ describe("revision workflow", () => {
 
     for (const task of incompleteTasks) {
       const checkbox =
-        await screen.findByLabelText(
-          task.title
-        );
+        await screen.findByRole("checkbox", { name: `Complete ${task.title}` });
 
       await ui.click(checkbox);
 
       await waitFor(() => {
-        expect(task.status).toBe("Done");
+        expect(
+          server.tasks.find(
+            (entry) => entry.id === task.id
+          ).status
+        ).toBe("Done");
+
+        expect(
+          screen.getByRole("checkbox", {
+            name: `Complete ${task.title}`,
+          })
+        ).toBeChecked();
       });
     }
 
@@ -827,9 +866,7 @@ describe("revision workflow", () => {
 
     for (const task of tasks) {
       expect(
-        await screen.findByLabelText(
-          task.title
-        )
+        await screen.findByRole("checkbox", { name: `Complete ${task.title}` })
       ).toBeInTheDocument();
     }
   });
@@ -847,30 +884,48 @@ describe("team management", () => {
       "/dashboard/team/members"
     );
 
+    const account = server.accounts.find(
+      (entry) =>
+        entry.fullName === "Zed Ocampo"
+    );
+
+    expect(account).toBeDefined();
+
+    const emailInput =
+      await screen.findByLabelText(
+        /^Email$/i
+      );
+
     await ui.type(
-      await screen.findByLabelText("Name"),
-      "Zed Ocampo"
+      emailInput,
+      account.email
     );
 
     await ui.click(
       screen.getByRole("button", {
         name: "Add",
+        exact: true,
       })
     );
 
-    expect(
-      await screen.findByText("Zed Ocampo")
-    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        screen.getByText("Zed Ocampo")
+      ).toBeInTheDocument();
+    });
 
-    expect(
-      server.members.some(
-        (member) =>
-          member.projectId ===
-            TEST_PROJECT_ID &&
-          member.name === "Zed Ocampo" &&
-          member.active
-      )
-    ).toBe(true);
+    const member = server.members.find(
+      (entry) =>
+        entry.projectId === TEST_PROJECT_ID &&
+        String(entry.userId) === String(account.id) &&
+        entry.active
+    );
+
+    expect(member).toBeDefined();
+
+    expect(member.name).toBe("Zed Ocampo");
+
+    expect(member.email).toBe(account.email);
   });
 });
 
