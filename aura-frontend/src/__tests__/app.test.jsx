@@ -821,6 +821,8 @@ describe("feedback and next actions", () => {
       })
     );
 
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Create manually" }));
+
     const actionInput =
       await screen.findByPlaceholderText(
         /Rewrite the research objectives/
@@ -862,7 +864,7 @@ describe("feedback and next actions", () => {
 
     await ui.click(
       screen.getByRole("button", {
-        name: "Add action",
+        name: "Add manual action",
       })
     );
 

@@ -1,4 +1,3 @@
-
 import {
   cleanup,
   render,
@@ -162,6 +161,8 @@ describe("feedback lifecycle UI workflow", () => {
 
     await waitForFeedback();
 
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Create manually" }));
+
     expect(
       await screen.findByPlaceholderText(
         /Rewrite the research objectives/
@@ -170,7 +171,7 @@ describe("feedback lifecycle UI workflow", () => {
 
     expect(
       screen.getByRole("button", {
-        name: "Add action",
+        name: "Add manual action",
       })
     ).toBeEnabled();
 
@@ -290,7 +291,7 @@ describe("feedback lifecycle UI workflow", () => {
 
     expect(
       screen.queryByRole("button", {
-        name: "Add action",
+        name: "Add manual action",
       })
     ).not.toBeInTheDocument();
 
@@ -323,6 +324,8 @@ describe("feedback lifecycle UI workflow", () => {
         name: "Reopen",
       })
     );
+
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Create manually" }));
 
     expect(
       await screen.findByPlaceholderText(
@@ -383,7 +386,7 @@ describe("feedback lifecycle UI workflow", () => {
 
     expect(
       screen.queryByRole("button", {
-        name: "Add action",
+        name: "Add manual action",
       })
     ).not.toBeInTheDocument();
 
@@ -417,6 +420,8 @@ describe("feedback lifecycle UI workflow", () => {
 
     await waitForFeedback(revisedText);
 
+    await ui.click(await screen.findByRole("button", { name: "Create manually" }));
+
     expect(
       screen.queryByText(
         /This is a historical feedback version/i
@@ -425,7 +430,7 @@ describe("feedback lifecycle UI workflow", () => {
 
     expect(
       screen.getByRole("button", {
-        name: "Add action",
+        name: "Add manual action",
       })
     ).toBeEnabled();
 

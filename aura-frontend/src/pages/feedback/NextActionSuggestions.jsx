@@ -1,3 +1,4 @@
+
 import { useRef, useState } from "react";
 
 import {
@@ -7,21 +8,22 @@ import {
 } from "lucide-react";
 
 import { projectApi } from "../../services/projectApi";
+import { errorMessage } from "../../services/apiClient";
 
 import {
   TASK_PRIORITIES,
 } from "../../utils/projectPermissions";
 
-const normalize = (value) =>
-  String(value || "")
-    .trim()
-    .replace(/\s+/g, " ")
-    .toLowerCase();
+import {
+  sameId,
+} from "../../utils/feedbackLifecycle";
 
-const sameId = (a, b) =>
-  a != null &&
-  b != null &&
-  String(a) === String(b);
+import {
+  normalizeTaskTitle,
+  validateTaskDraft,
+  MAX_TASK_TITLE_LENGTH,
+  MAX_TASK_DESCRIPTION_LENGTH,
+} from "../../utils/taskValidation";
 
 function formatPriority(value) {
   const priority = String(value || "").toLowerCase();
@@ -57,10 +59,21 @@ export default function NextActionSuggestions({
     (item) => item.selected
   );
 
+  const sectionTasks = existingTasks.filter(
+    (task) =>
+      task &&
+      !task.archived &&
+      sameId(task.projectId, projectId) &&
+      sameId(
+        task.componentId,
+        feedback.componentId
+      )
+  );
+
   const existingTitles = new Set(
-    existingTasks
-      .filter((task) => !task.archived)
-      .map((task) => normalize(task.title))
+    sectionTasks.map(
+      (task) => normalizeTaskTitle(task.title)
+    )
   );
 
   const update = (id, patch) => {
@@ -114,45 +127,74 @@ export default function NextActionSuggestions({
 
       const seen = new Set(existingTitles);
 
-      const items = response.suggestions
-        .filter((item) => {
-          const title = normalize(item.title);
+      const items = [];
 
-          if (!title || seen.has(title)) {
-            return false;
-          }
+      for (const item of response.suggestions) {
+        if (!item || typeof item !== "object") {
+          continue;
+        }
 
-          seen.add(title);
+        const title = String(
+          item.title ?? ""
+        ).trim();
 
-          return true;
-        })
-        .slice(0, 5)
-        .map((item, index) => ({
-          id: index + 1,
-          title: String(item.title || "").trim(),
-          description: String(
-            item.description || ""
-          ).trim(),
+        const description = String(
+          item.description ?? ""
+        ).trim();
+
+        const normalizedTitle =
+          normalizeTaskTitle(title);
+
+        if (
+          !normalizedTitle ||
+          seen.has(normalizedTitle)
+        ) {
+          continue;
+        }
+
+        const validation = validateTaskDraft({
+          tasks: sectionTasks,
+          projectId,
+          componentId: feedback.componentId,
+          title,
+          description,
+        });
+
+        if (validation) {
+          continue;
+        }
+
+        seen.add(normalizedTitle);
+
+        items.push({
+          id: items.length + 1,
+          title,
+          description,
           priority: formatPriority(item.priority),
           assignee:
             permissions.defaultAssignee || "",
           due: "",
           selected: true,
-        }));
+        });
+
+        if (items.length === 5) {
+          break;
+        }
+      }
 
       setSuggestions(items);
       setGenerated(true);
 
       if (items.length === 0) {
         setMessage(
-          "No additional actions were suggested. " +
+          "No additional valid actions were suggested. " +
           "Review the existing tasks or create " +
           "an action manually if needed."
         );
       }
     } catch (err) {
       setError(
-        err?.message ||
+        errorMessage(err) ||
           "AI suggestions are unavailable. " +
           "You can still create actions manually."
       );
@@ -182,42 +224,35 @@ export default function NextActionSuggestions({
       return;
     }
 
-    const seen = new Set(existingTitles);
+    const pendingTasks = [...sectionTasks];
 
+    // Validate every selected suggestion before
+    // sending any task creation requests.
     for (const item of selected) {
-      const title = normalize(item.title);
+      const title = String(
+        item.title ?? ""
+      ).trim();
 
-      if (!title) {
+      const description = String(
+        item.description ?? ""
+      ).trim();
+
+      const validation = validateTaskDraft({
+        tasks: pendingTasks,
+        projectId,
+        componentId: feedback.componentId,
+        title,
+        description,
+      });
+
+      if (validation) {
         setError(
-          "Every selected action needs a title."
+          `${validation} Edit or deselect ` +
+          "the affected suggestion before continuing."
         );
+
         return;
       }
-
-      if (item.title.trim().length > 200) {
-        setError(
-          "Task titles cannot exceed 200 characters."
-        );
-        return;
-      }
-
-      if (item.description.length > 5000) {
-        setError(
-          "Task descriptions cannot exceed " +
-          "5000 characters."
-        );
-        return;
-      }
-
-      if (seen.has(title)) {
-        setError(
-          `Duplicate action: "${item.title}". ` +
-          "Edit or deselect it before continuing."
-        );
-        return;
-      }
-
-      seen.add(title);
 
       const assignee = permissions.isOwner
         ? item.assignee
@@ -225,10 +260,20 @@ export default function NextActionSuggestions({
 
       if (!permissions.canAssignTaskTo(assignee)) {
         setError(
-          `Invalid assignment for "${item.title}".`
+          `Invalid assignment for "${title}".`
         );
+
         return;
       }
+
+      // Include earlier selected suggestions so
+      // duplicate titles within the batch are rejected.
+      pendingTasks.push({
+        projectId,
+        componentId: feedback.componentId,
+        title,
+        archived: false,
+      });
     }
 
     busyRef.current = true;
@@ -241,12 +286,18 @@ export default function NextActionSuggestions({
     const created = [];
 
     let failed = null;
+    let failureMessage = "";
 
     try {
       for (const item of selected) {
+        failed = item;
+
         const result = await actions.addTask({
-          title: item.title.trim(),
-          description: item.description.trim(),
+          title: String(item.title ?? "").trim(),
+
+          description: String(
+            item.description ?? ""
+          ).trim(),
 
           componentId: feedback.componentId,
           feedbackId: feedback.id,
@@ -265,18 +316,25 @@ export default function NextActionSuggestions({
           result === false ||
           result === undefined
         ) {
-          failed = item;
+          failureMessage =
+            "The task could not be saved. " +
+            "Check the workspace error message " +
+            "for more details.";
+
           break;
         }
 
         created.push(item.id);
+
+        failed = null;
       }
     } catch (err) {
-      setError(
-        err?.message ||
-          "Unable to create the remaining actions."
-      );
+      failureMessage =
+        errorMessage(err) ||
+        "Unable to create the remaining actions.";
     } finally {
+      // Remove successfully created suggestions
+      // while retaining unsuccessful and unselected ones.
       setSuggestions((previous) =>
         previous.filter(
           (item) => !created.includes(item.id)
@@ -291,11 +349,20 @@ export default function NextActionSuggestions({
       }
 
       if (failed) {
-        setError(
-          `Could not create "${failed.title}". ` +
-          "Previously saved actions were retained. " +
-          "Review the remaining suggestions and retry."
-        );
+        const details = [
+          `Could not create "${failed.title}".`,
+          failureMessage,
+          created.length > 0
+            ? "Previously saved actions were retained."
+            : "",
+          "Review the remaining suggestions and retry.",
+        ]
+          .filter(Boolean)
+          .join(" ");
+
+        setError(details);
+      } else if (failureMessage) {
+        setError(failureMessage);
       }
 
       if (created.length === suggestions.length) {
@@ -317,6 +384,7 @@ export default function NextActionSuggestions({
       className="feedback-assistant aura-action-ai"
       style={{ margin: "16px 0" }}
       aria-label="AI Next Action suggestions"
+      aria-busy={busy}
     >
       <div
         className="btn-row"
@@ -412,7 +480,7 @@ export default function NextActionSuggestions({
 
                   <input
                     value={item.title}
-                    maxLength={200}
+                    maxLength={MAX_TASK_TITLE_LENGTH}
                     disabled={
                       busy ||
                       disabled ||
@@ -431,7 +499,9 @@ export default function NextActionSuggestions({
 
                   <textarea
                     rows={3}
-                    maxLength={5000}
+                    maxLength={
+                      MAX_TASK_DESCRIPTION_LENGTH
+                    }
                     value={item.description}
                     disabled={
                       busy ||

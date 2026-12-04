@@ -6,6 +6,11 @@ import com.csit321g1.ana.aura.dto.TaskDtos.TaskResponse;
 import com.csit321g1.ana.aura.dto.TaskDtos.TaskStatusRequest;
 
 import com.csit321g1.ana.aura.exception.BadRequestException;
+import com.csit321g1.ana.aura.exception.NotFoundException;
+
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
+import jakarta.persistence.PersistenceContext;
 
 import com.csit321g1.ana.aura.model.Feedback;
 import com.csit321g1.ana.aura.model.FeedbackStatus;
@@ -42,6 +47,9 @@ public class TaskService {
     private final SnapshotService snapshots;
     private final HistoryService history;
     private final NotificationService notifications;
+
+    @PersistenceContext
+    private EntityManager entityManager;
 
     public TaskService(
             RevisionTaskRepository tasks,
@@ -117,15 +125,80 @@ public class TaskService {
             Long projectId,
             Long componentId
     ) {
-        return tasks.lockActiveComponent(
-                projectId,
-                componentId
-        ).orElseThrow(
-                () -> new BadRequestException(
-                        "This task belongs to an archived "
-                        + "or unavailable project section."
-                )
+        ProjectComponent component =
+                tasks.lockActiveComponent(
+                        projectId,
+                        componentId
+                ).orElseThrow(
+                        () -> new BadRequestException(
+                                "This task belongs to an archived "
+                                + "or unavailable project section."
+                        )
+                );
+
+        // A locking query can return an entity
+        // already present in the persistence context.
+        // Refresh its state while holding the lock.
+        entityManager.refresh(
+                component,
+                LockModeType.PESSIMISTIC_WRITE
         );
+
+        validateActiveComponent(component);
+
+        return component;
+    }
+
+    private RevisionTask lockTaskForMutation(
+            Long projectId,
+            Long taskId
+    ) {
+        RevisionTask task =
+                access.task(projectId, taskId);
+
+        // Always acquire the section lock first.
+        // Creation, editing, status changes and
+        // archiving must follow the same lock order.
+        ProjectComponent component =
+                lockTaskSection(
+                        projectId,
+                        task.getComponent_id().getId()
+                );
+
+        // Reload the latest committed task state
+        // before evaluating permissions or changes.
+        entityManager.refresh(
+                task,
+                LockModeType.PESSIMISTIC_WRITE
+        );
+
+        if (task.isArchived()
+                || task.getProject() == null
+                || !Objects.equals(
+                        task.getProject().getId(),
+                        projectId
+                )) {
+
+            throw new NotFoundException(
+                    "Task not found in this project."
+            );
+        }
+
+        if (task.getComponent_id() == null
+                || !Objects.equals(
+                        task.getComponent_id().getId(),
+                        component.getId()
+                )) {
+
+            throw new BadRequestException(
+                    "The task's section has changed. "
+                    + "Refresh the workspace and try again."
+            );
+        }
+
+        validateActiveComponent(component);
+
+        return task;
     }
 
     private void validateUniqueTaskTitle(
@@ -610,7 +683,7 @@ public class TaskService {
                 access.requireStudent(projectId, userId);
 
         RevisionTask task =
-                access.task(
+                lockTaskForMutation(
                         projectId,
                         taskId
                 );
@@ -691,10 +764,7 @@ public class TaskService {
                         : req.priority();
 
         ProjectComponent component =
-                lockTaskSection(
-                        projectId,
-                        task.getComponent_id().getId()
-                );
+                task.getComponent_id();
 
         validateActiveComponent(component);
 
@@ -822,7 +892,7 @@ public class TaskService {
                 access.requireStudent(projectId, userId);
 
         RevisionTask task =
-                access.task(
+                lockTaskForMutation(
                         projectId,
                         taskId
                 );
@@ -911,22 +981,13 @@ public class TaskService {
                 access.requireStudent(projectId, userId);
 
         RevisionTask task =
-                access.task(
+                lockTaskForMutation(
                         projectId,
                         taskId
                 );
 
         // Preserve owner-only archive permission.
         access.requireTaskDelete(ctx, task);
-
-        validateTaskArchive(task);
-
-        // Coordinate archiving with task creation
-        // and title changes in the same section.
-        lockTaskSection(
-                projectId,
-                task.getComponent_id().getId()
-        );
 
         validateTaskArchive(task);
 

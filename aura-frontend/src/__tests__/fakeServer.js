@@ -7,6 +7,8 @@ import {
   validateRevision,
 } from "../utils/feedbackLifecycle";
 
+import { validateTaskDraft } from "../utils/taskValidation";
+
 import {
   api,
   csrfClient,
@@ -655,6 +657,16 @@ export function installFakeServer({
     ) {
       fail(400, "Invalid task feedback relationship.");
     }
+
+    const draftError = validateTaskDraft({
+      tasks: s.tasks,
+      projectId,
+      componentId,
+      title: body.title,
+      description: body.description,
+    });
+
+    if (draftError) fail(400, draftError);
 
     const task = {
       id: id(),
@@ -2317,8 +2329,23 @@ export function installFakeServer({
             task.componentId
           );
 
+          const title = body.title ?? task.title;
+          const description = body.description ?? task.description;
+
+          const draftError = validateTaskDraft({
+            tasks: s.tasks,
+            projectId: pid,
+            componentId: task.componentId,
+            title,
+            description,
+            excludeTaskId: task.id,
+            previousTitle: task.title,
+          });
+
+          if (draftError) fail(400, draftError);
+
           Object.assign(task, {
-            title: body.title ?? task.title,
+            title: title.trim(),
 
             description:
               body.description ??

@@ -987,6 +987,16 @@ export const projectApi = {
   // AI ASSISTANT
   // ========================================
 
+  suggestNextActions: (
+    projectId,
+    feedbackId
+  ) =>
+    data(
+      api.post(
+        `${P(projectId)}/assistant/feedback/${feedbackId}/next-actions`
+      )
+    ),
+
   askAssistant: (
     projectId,
     mode

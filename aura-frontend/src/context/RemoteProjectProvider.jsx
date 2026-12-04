@@ -33,6 +33,10 @@ import {
   validateReview,
 } from "../utils/submissionLifecycle";
 
+import {
+  validateTaskDraft,
+} from "../utils/taskValidation";
+
 import { defaultSettings } from "../data/mockData";
 import { ProjectContext } from "./sharedProjectContext";
 
@@ -74,16 +78,13 @@ function loadLocal(key) {
       return {
         selectedId: saved.selectedId ?? null,
         files: saved.files || {},
-
         settings: {
           ...base.settings,
           ...saved.settings,
-
           notify: {
             ...base.settings.notify,
             ...saved.settings?.notify,
           },
-
           privacy: {
             ...base.settings.privacy,
             ...saved.settings?.privacy,
@@ -116,9 +117,7 @@ export function RemoteProjectProvider({ children }) {
   const [notifications, setNotifications] = useState([]);
 
   const selectedId = local.selectedId;
-
   const selectedRef = useRef(selectedId);
-
   const refreshVersions = useRef({});
 
   useEffect(() => {
@@ -646,7 +645,6 @@ export function RemoteProjectProvider({ children }) {
             dueDate:
               (patch.due ?? current.due) || null,
 
-
             ownerId: toNumber(
               "owner" in patch
                 ? patch.owner
@@ -655,7 +653,7 @@ export function RemoteProjectProvider({ children }) {
           }
         );
 
-return result;
+        return result;
       }, { projectId });
     },
 
@@ -715,6 +713,7 @@ return result;
 
     requestApproval: (id, reference = "", notes = "") =>
       actions.submitWork(id, { reference, notes }),
+
     setApproval: (id, approval, note = "") => {
       const projectId = sid();
 
@@ -1046,13 +1045,61 @@ return result;
         return fail("No eligible task assignee.");
       }
 
+      // Validate the entire batch before creating
+      // any tasks. Include previously validated
+      // draft titles to detect duplicates in the batch.
+      const pendingTasks = [...(ws.tasks || [])];
+
+      for (const text of titles) {
+        const draftError = validateTaskDraft({
+          tasks: pendingTasks,
+          projectId,
+          componentId,
+          title: text,
+        });
+
+        if (draftError) {
+          return fail(draftError);
+        }
+
+        pendingTasks.push({
+          projectId,
+          componentId,
+          title: text,
+          archived: false,
+        });
+      }
+
       return run(async () => {
-        for (const text of titles) {
-          await createTaskForComponent(
-            projectId,
-            componentId,
-            text
-          );
+        let createdCount = 0;
+
+        try {
+          for (const text of titles) {
+            await createTaskForComponent(
+              projectId,
+              componentId,
+              text
+            );
+
+            createdCount++;
+          }
+        } catch (err) {
+          if (createdCount > 0) {
+            // Earlier requests may already have
+            // committed successfully.
+            try {
+              await refresh(projectId);
+            } catch {
+              // Preserve the original mutation error.
+            }
+
+            throw new Error(
+              `${createdCount} of ${titles.length} tasks were created. ` +
+              errorMessage(err)
+            );
+          }
+
+          throw err;
         }
       }, { projectId });
     },
@@ -1077,8 +1124,15 @@ return result;
 
       const title = String(text || "").trim();
 
-      if (!title) {
-        return fail("Enter a task title.");
+      const draftError = validateTaskDraft({
+        tasks: ws.tasks || [],
+        projectId,
+        componentId: revisionId,
+        title,
+      });
+
+      if (draftError) {
+        return fail(draftError);
       }
 
       if (
@@ -1119,8 +1173,6 @@ return result;
       );
     },
 
-
-
     /* ========================================
        TASK ACTIONS
     ======================================== */
@@ -1139,7 +1191,13 @@ return result;
         return fail("Project access is required.");
       }
 
-      if (!String(title || "").trim()) {
+      const cleanTitle =
+        String(title ?? "").trim();
+
+      const cleanDescription =
+        String(description ?? "").trim();
+
+      if (!cleanTitle) {
         return fail("Enter a task title.");
       }
 
@@ -1170,112 +1228,166 @@ return result;
         );
       }
 
+      // Both manual and feedback-linked task creation
+      // must use the same section-wide validation.
+      const draftError = validateTaskDraft({
+        tasks: ws.tasks || [],
+        projectId,
+        componentId,
+        title: cleanTitle,
+        description: cleanDescription,
+      });
+
+      if (draftError) {
+        return fail(draftError);
+      }
+
       const body = {
-        title: title.trim(),
-        description: description.trim(),
+        title: cleanTitle,
+        description: cleanDescription,
         assigneeId: toNumber(assignedMember),
         dueDate: due || null,
         status,
         priority,
       };
 
-      return run(() =>
-        feedbackId
-          ? projectApi.createFeedbackTask(
-              projectId,
-              feedbackId,
-              body
-            )
-          : projectApi.createTask(projectId, {
-              ...body,
-              componentId: toNumber(componentId),
-            })
+      return run(
+        () =>
+          feedbackId
+            ? projectApi.createFeedbackTask(
+                projectId,
+                feedbackId,
+                body
+              )
+            : projectApi.createTask(projectId, {
+                ...body,
+                componentId: toNumber(componentId),
+              }),
+        { projectId }
       );
     },
 
-    
-updateTask: (id, patch) => {
-  const task = ws.tasks.find(
-    (item) =>
-      String(item.id) === String(id)
-  );
+    updateTask: (id, patch) => {
+      const projectId = sid();
 
-  if (!task) {
-    return fail("Task not found.");
-  }
+      const task = findById(
+        ws.tasks,
+        id
+      );
 
-  if (!permissions.canUpdateTask(task)) {
-    return fail(
-      "You can only update tasks assigned to you."
-    );
-  }
-
-  const assignee =
-    "assignee" in patch
-      ? patch.assignee
-      : task.assignee;
-
-  const previousAssignee =
-    String(task.assignee ?? "");
-
-  const nextAssignee =
-    String(assignee ?? "");
-
-  const assignmentChanged =
-    previousAssignee !== nextAssignee;
-
-  if (
-    assignmentChanged &&
-    !permissions.canAssignTaskTo(assignee)
-  ) {
-    return fail(
-      "You cannot assign this task to the selected member."
-    );
-  }
-
-  const title = String(
-    patch.title ?? task.title ?? ""
-  ).trim();
-
-  if (!title) {
-    return fail(
-      "Task title cannot be empty."
-    );
-  }
-
-  const projectId = sid();
-
-  return run(() =>
-    projectApi.updateTask(
-      projectId,
-      id,
-      {
-        title,
-
-        description:
-          patch.description ??
-          task.description ??
-          "",
-
-        assigneeId:
-          toNumber(assignee),
-
-        dueDate:
-          (
-            "due" in patch
-              ? patch.due
-              : task.due
-          ) || null,
-
-        priority:
-          patch.priority ??
-          task.priority ??
-          "Medium",
+      if (
+        !task ||
+        task.archived ||
+        !sameId(task.projectId, projectId)
+      ) {
+        return fail("Task not found.");
       }
-    )
-  );
-},
 
+      if (!permissions.canUpdateTask(task)) {
+        return fail(
+          "You can only update tasks assigned to you."
+        );
+      }
+
+      const component = findById(
+        ws.components,
+        task.componentId
+      );
+
+      if (
+        !component ||
+        component.archived ||
+        !sameId(component.projectId, projectId)
+      ) {
+        return fail(
+          "The task's project section is unavailable."
+        );
+      }
+
+      const assignee =
+        "assignee" in patch
+          ? patch.assignee
+          : task.assignee;
+
+      const previousAssignee =
+        String(task.assignee ?? "");
+
+      const nextAssignee =
+        String(assignee ?? "");
+
+      const assignmentChanged =
+        previousAssignee !== nextAssignee;
+
+      if (
+        assignmentChanged &&
+        !permissions.canAssignTaskTo(assignee)
+      ) {
+        return fail(
+          "You cannot assign this task to the selected member."
+        );
+      }
+
+      const title = String(
+        patch.title ?? task.title ?? ""
+      ).trim();
+
+      if (!title) {
+        return fail(
+          "Task title cannot be empty."
+        );
+      }
+
+      const description = String(
+        patch.description ??
+        task.description ??
+        ""
+      );
+
+      // Exclude the task being edited and preserve
+      // metadata editing when its normalized title
+      // has not changed.
+      const draftError = validateTaskDraft({
+        tasks: ws.tasks || [],
+        projectId,
+        componentId: task.componentId,
+        title,
+        description,
+        excludeTaskId: task.id,
+        previousTitle: task.title,
+      });
+
+      if (draftError) {
+        return fail(draftError);
+      }
+
+      return run(
+        () =>
+          projectApi.updateTask(
+            projectId,
+            id,
+            {
+              title,
+              description,
+
+              assigneeId:
+                toNumber(assignee),
+
+              dueDate:
+                (
+                  "due" in patch
+                    ? patch.due
+                    : task.due
+                ) || null,
+
+              priority:
+                patch.priority ??
+                task.priority ??
+                "Medium",
+            }
+          ),
+        { projectId }
+      );
+    },
 
     setTaskStatus: (id, status) => {
       const projectId = sid();

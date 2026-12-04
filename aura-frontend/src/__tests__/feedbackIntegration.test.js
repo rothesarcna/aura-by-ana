@@ -13,10 +13,12 @@ import { projectApi } from "../services/projectApi";
 describe("feedback lifecycle API integration", () => {
   let server;
   let section;
+  let taskSequence;
 
   const pid = TEST_PROJECT_ID;
 
   beforeEach(async () => {
+    taskSequence = 0;
     server = installFakeServer({
       authenticated: true,
       seeded: true,
@@ -80,7 +82,7 @@ describe("feedback lifecycle API integration", () => {
       pid,
       feedback.id,
       {
-        title: "Revise related literature",
+        title: `Revise related literature ${++taskSequence}`,
         description: "Address adviser instructions",
         priority: "Medium",
         status,

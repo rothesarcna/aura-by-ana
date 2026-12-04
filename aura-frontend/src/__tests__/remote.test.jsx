@@ -1,4 +1,3 @@
-
 import {
   cleanup,
   fireEvent,
@@ -299,6 +298,8 @@ describe("server-backed dashboard", () => {
      * after successfully saving feedback.
      */
 
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Create manually" }));
+
     const actionInput =
       await screen.findByPlaceholderText(
         /Rewrite the research objectives/
@@ -343,7 +344,7 @@ describe("server-backed dashboard", () => {
 
     await ui.click(
       screen.getByRole("button", {
-        name: "Add action",
+        name: "Add manual action",
       })
     );
 

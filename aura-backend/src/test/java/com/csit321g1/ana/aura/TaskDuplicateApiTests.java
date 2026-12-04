@@ -1404,4 +1404,542 @@ class TaskDuplicateApiTests {
             );
         }
     }
+
+
+    // ==========================================
+    // CONCURRENT MUTATION TEST HELPERS
+    // ==========================================
+
+    private MvcResult performMutation(
+            MockHttpServletRequestBuilder builder,
+            String body
+    ) throws Exception {
+
+        builder.session(session).with(csrf());
+
+        if (body != null) {
+            builder.contentType(
+                    MediaType.APPLICATION_JSON
+            ).content(body);
+        }
+
+        return mvc.perform(builder).andReturn();
+    }
+
+    private List<MvcResult> runConcurrentMutations(
+            Callable<MvcResult> firstRequest,
+            Callable<MvcResult> secondRequest
+    ) throws Exception {
+
+        ExecutorService executor =
+                Executors.newFixedThreadPool(2);
+
+        CountDownLatch ready =
+                new CountDownLatch(2);
+
+        CountDownLatch start =
+                new CountDownLatch(1);
+
+        try {
+            Future<MvcResult> first =
+                    executor.submit(() -> {
+                        ready.countDown();
+
+                        if (!start.await(
+                                10,
+                                TimeUnit.SECONDS
+                        )) {
+                            throw new IllegalStateException(
+                                    "First request timed out."
+                            );
+                        }
+
+                        return firstRequest.call();
+                    });
+
+            Future<MvcResult> second =
+                    executor.submit(() -> {
+                        ready.countDown();
+
+                        if (!start.await(
+                                10,
+                                TimeUnit.SECONDS
+                        )) {
+                            throw new IllegalStateException(
+                                    "Second request timed out."
+                            );
+                        }
+
+                        return secondRequest.call();
+                    });
+
+            assertTrue(
+                    ready.await(
+                            10,
+                            TimeUnit.SECONDS
+                    ),
+                    "Both requests must be ready."
+            );
+
+            start.countDown();
+
+            return List.of(
+                    first.get(30, TimeUnit.SECONDS),
+                    second.get(30, TimeUnit.SECONDS)
+            );
+
+        } finally {
+            start.countDown();
+
+            executor.shutdownNow();
+
+            executor.awaitTermination(
+                    10,
+                    TimeUnit.SECONDS
+            );
+        }
+    }
+
+    private String mutationBody(
+            String title,
+            String description
+    ) {
+        return """
+                {
+                    "title": "%s",
+                    "description": "%s",
+                    "priority": "High"
+                }
+                """.formatted(
+                        title,
+                        description
+                );
+    }
+
+    private int responseStatus(MvcResult result) {
+        return result.getResponse().getStatus();
+    }
+
+    private String responseBody(
+            MvcResult result
+    ) throws Exception {
+
+        return result.getResponse()
+                .getContentAsString();
+    }
+
+    private void assertConcurrentDuplicateResult(
+            List<MvcResult> results,
+            int successStatus
+    ) throws Exception {
+
+        long successes = results.stream()
+                .filter(result ->
+                        responseStatus(result)
+                                == successStatus
+                )
+                .count();
+
+        long rejected = results.stream()
+                .filter(result ->
+                        responseStatus(result) == 400
+                )
+                .count();
+
+        String diagnostic =
+                "First response: "
+                + responseStatus(results.get(0))
+                + " "
+                + responseBody(results.get(0))
+                + "; Second response: "
+                + responseStatus(results.get(1))
+                + " "
+                + responseBody(results.get(1));
+
+        assertEquals(
+                1,
+                successes,
+                diagnostic
+        );
+
+        assertEquals(
+                1,
+                rejected,
+                diagnostic
+        );
+
+        for (MvcResult result : results) {
+            if (responseStatus(result) == 400) {
+                assertDuplicateRejected(
+                        responseBody(result)
+                );
+            }
+        }
+    }
+
+    // ==========================================
+    // DP16 - CONCURRENT TASK RENAMING
+    // ==========================================
+
+    @Test
+    void concurrentRenamesAllowOnlyOneMatchingTitle()
+            throws Exception {
+
+        long first = createTask(
+                "Revise Abstract",
+                "To Do"
+        );
+
+        long second = createTask(
+                "Improve Methodology",
+                "To Do"
+        );
+
+        List<MvcResult> results =
+                runConcurrentMutations(
+                        () -> performMutation(
+                                put(taskPath(first)),
+                                mutationBody(
+                                        "Update Research",
+                                        "First task update"
+                                )
+                        ),
+                        () -> performMutation(
+                                put(taskPath(second)),
+                                mutationBody(
+                                        "Update Research",
+                                        "Second task update"
+                                )
+                        )
+                );
+
+        assertConcurrentDuplicateResult(
+                results,
+                200
+        );
+
+        String firstTitle = text(
+                getTask(first),
+                "$.title"
+        );
+
+        String secondTitle = text(
+                getTask(second),
+                "$.title"
+        );
+
+        assertNotEquals(
+                firstTitle,
+                secondTitle
+        );
+
+        if (responseStatus(results.get(0)) == 200) {
+
+            assertEquals(
+                    "Update Research",
+                    firstTitle
+            );
+
+            assertEquals(
+                    "Improve Methodology",
+                    secondTitle
+            );
+
+        } else {
+
+            assertEquals(
+                    "Revise Abstract",
+                    firstTitle
+            );
+
+            assertEquals(
+                    "Update Research",
+                    secondTitle
+            );
+        }
+
+        assertTaskCount(2);
+
+        assertProgress(
+                0,
+                2,
+                0,
+                2
+        );
+    }
+
+    // ==========================================
+    // DP17 - CONCURRENT CREATION AND RENAMING
+    // ==========================================
+
+    @Test
+    void concurrentCreationAndRenamePreventDuplicate()
+            throws Exception {
+
+        long existing = createTask(
+                "Original Task",
+                "To Do"
+        );
+
+        List<MvcResult> results =
+                runConcurrentMutations(
+                        () -> performMutation(
+                                post(
+                                        projectPath()
+                                        + "/tasks"
+                                ),
+                                taskBody(
+                                        componentId,
+                                        "Update Research",
+                                        "To Do"
+                                )
+                        ),
+                        () -> performMutation(
+                                put(taskPath(existing)),
+                                mutationBody(
+                                        "Update Research",
+                                        "Rename existing task"
+                                )
+                        )
+                );
+
+        MvcResult creation = results.get(0);
+        MvcResult rename = results.get(1);
+
+        int creationStatus =
+                responseStatus(creation);
+
+        int renameStatus =
+                responseStatus(rename);
+
+        if (creationStatus == 201) {
+
+            assertEquals(
+                    400,
+                    renameStatus,
+                    responseBody(rename)
+            );
+
+            assertDuplicateRejected(
+                    responseBody(rename)
+            );
+
+            assertEquals(
+                    "Original Task",
+                    text(
+                            getTask(existing),
+                            "$.title"
+                    )
+            );
+
+            assertTaskCount(2);
+
+        } else {
+
+            assertEquals(
+                    400,
+                    creationStatus,
+                    responseBody(creation)
+            );
+
+            assertEquals(
+                    200,
+                    renameStatus,
+                    responseBody(rename)
+            );
+
+            assertDuplicateRejected(
+                    responseBody(creation)
+            );
+
+            assertEquals(
+                    "Update Research",
+                    text(
+                            getTask(existing),
+                            "$.title"
+                    )
+            );
+
+            assertTaskCount(1);
+        }
+
+        List<String> titles =
+                JsonPath.read(
+                        getTasks(),
+                        "$[*].title"
+                );
+
+        assertEquals(
+                1,
+                titles.stream()
+                        .filter(
+                                "Update Research"::equals
+                        )
+                        .count()
+        );
+    }
+
+    // ==========================================
+    // DP18 - CONCURRENT METADATA AND STATUS
+    // ==========================================
+
+    @Test
+    void concurrentMetadataAndStatusChangesArePreserved()
+            throws Exception {
+
+        long taskId = createTask(
+                "Original Task",
+                "To Do"
+        );
+
+        List<MvcResult> results =
+                runConcurrentMutations(
+                        () -> performMutation(
+                                put(taskPath(taskId)),
+                                mutationBody(
+                                        "Updated Task",
+                                        "Updated revision instructions"
+                                )
+                        ),
+                        () -> performMutation(
+                                patch(
+                                        taskPath(taskId)
+                                        + "/status"
+                                ),
+                                """
+                                {
+                                    "status": "Done"
+                                }
+                                """
+                        )
+                );
+
+        for (MvcResult result : results) {
+
+            assertEquals(
+                    200,
+                    responseStatus(result),
+                    responseBody(result)
+            );
+        }
+
+        String persisted = getTask(taskId);
+
+        assertEquals(
+                "Updated Task",
+                text(persisted, "$.title")
+        );
+
+        assertEquals(
+                "Updated revision instructions",
+                text(persisted, "$.description")
+        );
+
+        assertEquals(
+                "High",
+                text(persisted, "$.priority")
+        );
+
+        assertEquals(
+                "Done",
+                text(persisted, "$.status")
+        );
+
+        assertNotNull(
+                JsonPath.read(
+                        persisted,
+                        "$.completedAt"
+                )
+        );
+
+        assertTaskCount(1);
+
+        assertProgress(
+                100,
+                1,
+                1,
+                0
+        );
+    }
+
+    // ==========================================
+    // DP19 - CONCURRENT ARCHIVING AND EDITING
+    // ==========================================
+
+    @Test
+    void concurrentArchiveAndEditCannotRestoreTask()
+            throws Exception {
+
+        long taskId = createTask(
+                "Original Task",
+                "To Do"
+        );
+
+        List<MvcResult> results =
+                runConcurrentMutations(
+                        () -> performMutation(
+                                delete(taskPath(taskId)),
+                                null
+                        ),
+                        () -> performMutation(
+                                put(taskPath(taskId)),
+                                mutationBody(
+                                        "Updated Task",
+                                        "Concurrent metadata update"
+                                )
+                        )
+                );
+
+        MvcResult archive = results.get(0);
+        MvcResult edit = results.get(1);
+
+        assertEquals(
+                200,
+                responseStatus(archive),
+                responseBody(archive)
+        );
+
+        int editStatus =
+                responseStatus(edit);
+
+        assertTrue(
+                editStatus == 200
+                        || editStatus == 404,
+                "Unexpected edit response: "
+                        + editStatus
+                        + " "
+                        + responseBody(edit)
+        );
+
+        assertTaskCount(0);
+
+        request(
+                get(taskPath(taskId)),
+                null,
+                404
+        );
+
+        assertProgress(
+                0,
+                0,
+                0,
+                0
+        );
+
+        // The archived task must not prevent
+        // another active task using the old title.
+
+        long replacement = createTask(
+                "Original Task",
+                "To Do"
+        );
+
+        assertNotEquals(
+                taskId,
+                replacement
+        );
+
+        assertTaskCount(1);
+    }
+
 }
