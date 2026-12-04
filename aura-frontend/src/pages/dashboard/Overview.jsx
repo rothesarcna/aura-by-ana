@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { useProject } from "../../context/ProjectContext";
 import Icon from "../../components/Icons";
 import InstructorInbox from "./InstructorInbox";
+import StudentWorkspace from "./StudentWorkspace";
 import { STATUSES } from "../../data/mockData";
 
 import {
@@ -1072,7 +1073,18 @@ export default function Overview() {
     );
   }
 
-  /* ==========================================
+  if (permissions.isStudent && permissions.canAccess) {
+    return (
+      <StudentWorkspace
+        project={selectedProject}
+        user={user}
+        data={data}
+        overall={projectProgress(selectedProject)}
+      />
+    );
+  }
+
+/* ==========================================
      VIEW 2: PROJECT DASHBOARD
   ========================================== */
 

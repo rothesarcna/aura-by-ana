@@ -462,6 +462,47 @@ function Shell() {
           )}
 
           <div className="topbar-right">
+            <button
+              type="button"
+              className="theme-toggle"
+              title={settings.theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+              aria-label={settings.theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+              onClick={() =>
+                actions.updateSettings({
+                  theme: settings.theme === "dark" ? "light" : "dark",
+                })
+              }
+            >
+              {settings.theme === "dark" ? (
+                <svg
+                  width="22"
+                  height="22"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="4" />
+                  <path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.65 17.65l1.42 1.42M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.65 6.35l1.42-1.42" />
+                </svg>
+              ) : (
+                <svg
+                  width="22"
+                  height="22"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M20.9 13.35A9 9 0 0 1 10.65 3.1 9 9 0 1 0 20.9 13.35Z" />
+                </svg>
+              )}
+            </button>
             {/* PROJECT SETTINGS — LEADER ONLY */}
 
             {selectedProject &&
