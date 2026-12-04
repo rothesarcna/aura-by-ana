@@ -42,6 +42,7 @@ public class ComponentService {
     private final HistoryService history;
     private final NotificationService notifications;
     private final SectionLockService sectionLocks;
+    private final FeedbackService feedbackService;
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -53,7 +54,8 @@ public class ComponentService {
             SnapshotService snapshots,
             HistoryService history,
             NotificationService notifications,
-            SectionLockService sectionLocks
+            SectionLockService sectionLocks,
+            FeedbackService feedbackService
     ) {
         this.components = components;
         this.submissions = submissions;
@@ -62,6 +64,7 @@ public class ComponentService {
         this.history = history;
         this.notifications = notifications;
         this.sectionLocks = sectionLocks;
+        this.feedbackService = feedbackService;
     }
 
     // ==========================================
@@ -558,6 +561,24 @@ public class ComponentService {
 
         // Never overwrite legacy progress.
         components.save(c);
+
+        // ======================================
+        // RECORD REVISION INSTRUCTIONS
+        // ======================================
+
+        // Review instructions become actionable
+        // feedback in the existing Feedback Journal.
+        //
+        // The section lock and review transaction
+        // remain active during feedback creation.
+
+        if (after == WorkStatus.FOR_REVISION) {
+
+            feedbackService.createFromSubmissionReview(
+                    ctx,
+                    latest
+            );
+        }
 
         // ======================================
         // RECORD WORKFLOW HISTORY

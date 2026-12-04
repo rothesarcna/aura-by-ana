@@ -1,4 +1,10 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
+
+import {
+  sameSectionId,
+  sectionRoute,
+} from "../../utils/sectionNavigation";
 
 import { useProject } from "../../context/ProjectContext";
 
@@ -22,6 +28,65 @@ import {
   validateSubmission,
   validateReview,
 } from "../../utils/submissionLifecycle";
+
+/**
+ * Opens the current feedback version associated
+ * with a particular academic submission.
+ *
+ * Historical submissions without linked feedback
+ * remain readable without displaying a broken link.
+ */
+function SubmissionFeedbackLink({
+  submission,
+  component,
+  feedback = [],
+}) {
+  const linkedFeedback = feedback
+    .filter(
+      (item) =>
+        item.archived !== true &&
+        item.active !== false &&
+        item.status !== "Superseded" &&
+        item.type !== "clarification" &&
+        sameSectionId(
+          item.projectId,
+          component.projectId
+        ) &&
+        sameSectionId(
+          item.componentId,
+          component.id
+        ) &&
+        sameSectionId(
+          item.sourceSubmissionId,
+          submission.id
+        )
+    )
+    .sort(
+      (a, b) =>
+        (Number(b.version) || 1) -
+        (Number(a.version) || 1)
+    )[0];
+
+  if (!linkedFeedback) {
+    return null;
+  }
+
+  return (
+    <div className="btn-row">
+      <Link
+        className="btn ghost small"
+        to={sectionRoute(
+          `/dashboard/feedback/details?id=${encodeURIComponent(
+            linkedFeedback.id
+          )}`,
+          component.id
+        )}
+      >
+        View revision feedback
+      </Link>
+    </div>
+  );
+}
 
 export default function SubmissionPanel({
   component,
@@ -52,6 +117,7 @@ function SubmissionContent({ component }) {
 
   const submissions = data.submissions || [];
   const tasks = data.tasks || [];
+  const feedback = data.feedback || [];
 
   if (!component) {
     return <Empty text="Select a project section." />;
@@ -523,6 +589,12 @@ function SubmissionContent({ component }) {
                   )}
                 </div>
               )}
+
+              <SubmissionFeedbackLink
+                submission={submission}
+                component={component}
+                feedback={feedback}
+              />
             </article>
           ))
         )}

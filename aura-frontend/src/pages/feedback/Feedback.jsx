@@ -37,6 +37,10 @@ import {
 
 import { projectApi } from "../../services/projectApi";
 
+import {
+  getReviewSourceLabel,
+} from "../../utils/submissionLifecycle";
+
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -2012,6 +2016,48 @@ function Assistant() {
    FEEDBACK DETAILS CONTENT
 ========================================== */
 
+function FeedbackSubmissionOrigin({ feedback }) {
+  const submissionId = feedback.sourceSubmissionId;
+
+  const version = Number(
+    feedback.sourceSubmissionVersion
+  );
+
+  if (
+    feedback.type === "clarification" ||
+    !submissionId ||
+    !Number.isInteger(version) ||
+    version < 1
+  ) {
+    return null;
+  }
+
+  const source = feedback.sourceReviewSource;
+
+  const sourceLabel =
+    source === "REGISTERED_ADVISER" ||
+    source === "EXTERNAL_ADVISER"
+      ? getReviewSourceLabel(source)
+      : "Academic submission review";
+
+  return (
+    <div className="alert">
+      <strong>
+        Submission version {version}
+      </strong>
+
+      <p className="muted">
+        {sourceLabel}
+      </p>
+
+      <small className="muted">
+        This feedback originated from a formal
+        submission review.
+      </small>
+    </div>
+  );
+}
+
 function FeedbackDetailsContent({
   feedback,
   versions,
@@ -2230,6 +2276,10 @@ function FeedbackDetailsContent({
             </span>
           )}
         </div>
+
+        <FeedbackSubmissionOrigin
+          feedback={feedback}
+        />
 
         {superseded && (
           <div className="alert">

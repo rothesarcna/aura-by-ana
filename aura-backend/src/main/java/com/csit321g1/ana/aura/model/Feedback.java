@@ -1,3 +1,4 @@
+
 package com.csit321g1.ana.aura.model;
 
 import jakarta.persistence.*;
@@ -8,11 +9,12 @@ import java.time.Instant;
 import java.time.LocalDate;
 
 /**
- * One piece of instructor feedback (or a student's clarification question) about a component.
+ * Instructor feedback or student clarification
+ * associated with a project section.
  *
- * The text of a feedback record is never edited in place. When the instructor changes their
- * instructions, a new record is created whose previousFeedback points at the old one and the old
- * one becomes SUPERSEDED, so every earlier version stays on file.
+ * Feedback versions preserve earlier instructions.
+ * Review-generated feedback also retains its
+ * originating submission.
  */
 @Getter
 @Setter
@@ -32,32 +34,60 @@ public class Feedback {
     @JoinColumn(name = "component_id", nullable = false)
     private ProjectComponent component_id;
 
+    // ==========================================
+    // SUBMISSION ORIGIN
+    // ==========================================
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "source_submission_id")
+    private Submission sourceSubmission;
+
+    // ==========================================
+    // CLARIFICATION RELATIONSHIP
+    // ==========================================
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "clarifies_feedback_id")
     private Feedback clarifiesFeedback;
+
+    // ==========================================
+    // FEEDBACK INFORMATION
+    // ==========================================
 
     @Enumerated(EnumType.STRING)
     @Column(length = 20, nullable = false)
     private FeedbackType type = FeedbackType.FEEDBACK;
 
-    @Column(name = "feedback_text", columnDefinition = "TEXT", nullable = false)
+    @Column(
+            name = "feedback_text",
+            columnDefinition = "TEXT",
+            nullable = false
+    )
     private String text;
 
-    /** Who gave the feedback (usually the adviser). */
+    /** Person who provided the feedback. */
     private String givenBy;
 
-    /** The date the feedback was received; the student can set it when recording older feedback. */
+    /** Date the feedback was received. */
     private LocalDate receivedOn;
 
     @Enumerated(EnumType.STRING)
     @Column(length = 20, nullable = false)
     private FeedbackStatus status = FeedbackStatus.OPEN;
 
+    // ==========================================
+    // VERSION HISTORY
+    // ==========================================
+
     private int versionNumber = 1;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "previous_feedback_id")
     private Feedback previousFeedback;
+
+    // ==========================================
+    // RECORDER AND TIMESTAMPS
+    // ==========================================
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "recorded_by_id")

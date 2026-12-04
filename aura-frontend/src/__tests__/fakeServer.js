@@ -350,6 +350,26 @@ export function installFakeServer({
     ...f,
 
     ...(() => {
+      const sourceSubmission = s.submissions.find(
+        (submission) =>
+          sameId(submission.id, f.sourceSubmissionId) &&
+          sameId(submission.projectId, f.projectId) &&
+          sameId(submission.componentId, f.componentId)
+      );
+
+      return {
+        sourceSubmissionId:
+          sourceSubmission?.id ?? null,
+
+        sourceSubmissionVersion:
+          sourceSubmission?.version ?? null,
+
+        sourceReviewSource:
+          sourceSubmission?.reviewSource ?? null,
+      };
+    })(),
+
+    ...(() => {
       const stats = getFeedbackTaskStats(
         f,
         s.feedback,
@@ -1824,6 +1844,68 @@ export function installFakeServer({
 
           component.status = after;
 
+          if (after === "For Revision") {
+            const existingFeedback = s.feedback.find(
+              (item) =>
+                sameId(item.projectId, pid) &&
+                sameId(item.sourceSubmissionId, latest.id)
+            );
+
+            if (!existingFeedback) {
+              const feedback = {
+                id: id(),
+
+                projectId: pid,
+
+                componentId: component.id,
+
+                sourceSubmissionId: latest.id,
+
+                type: "Feedback",
+
+                text: note,
+
+                givenBy:
+                  reviewSource === "REGISTERED_ADVISER"
+                    ? user.fullName
+                    : String(project.adviser || "").trim() ||
+                      "External adviser",
+
+                receivedOn: today(),
+
+                status: "Open",
+
+                version: 1,
+
+                previousFeedbackId: null,
+
+                clarifiesFeedbackId: null,
+
+                recordedBy: user.fullName,
+
+                recordedByUserId: user.id,
+
+                recordedByRole: user.role || "student",
+
+                createdAt: now(),
+
+                resolvedAt: null,
+              };
+
+              s.feedback.push(feedback);
+
+              log(
+                pid,
+                "Feedback",
+                `Revision feedback recorded for submission version ${latest.version}: ${note}`,
+                {
+                  componentId: component.id,
+                  feedbackId: feedback.id,
+                }
+              );
+            }
+          }
+
           log(
             pid,
             "Status Change",
@@ -1958,6 +2040,8 @@ export function installFakeServer({
             version: 1,
 
             previousFeedbackId: null,
+
+            sourceSubmissionId: null,
 
             clarifiesFeedbackId:
               body.clarifiesFeedbackId ?? null,

@@ -665,6 +665,9 @@ public class ProjectSnapshot {
         Feedback newer =
                 supersededBy.get(f.getId());
 
+        var sourceSubmission =
+                f.getSourceSubmission();
+
         return new FeedbackResponse(
                 f.getId(),
                 project.getId(),
@@ -712,7 +715,19 @@ public class ProjectSnapshot {
                         ? null
                         : f.getClarifiesFeedback().getId(),
 
-                conflictsOf(f)
+                conflictsOf(f),
+
+                sourceSubmission == null
+                        ? null
+                        : sourceSubmission.getId(),
+
+                sourceSubmission == null
+                        ? null
+                        : sourceSubmission.getVersion_number(),
+
+                sourceSubmission == null
+                        ? null
+                        : sourceSubmission.getReviewSource()
         );
     }
 

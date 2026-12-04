@@ -241,6 +241,18 @@ export const mapFeedback = (f) => ({
 
   version: f.version || 1,
 
+  sourceSubmissionId: sid(
+    f.sourceSubmissionId
+  ),
+
+  sourceSubmissionVersion:
+    f.sourceSubmissionVersion == null
+      ? null
+      : Number(f.sourceSubmissionVersion),
+
+  sourceReviewSource:
+    f.sourceReviewSource || null,
+
   // Server-calculated feedback lifecycle statistics.
   totalTaskCount: count(f.totalTaskCount),
   openTaskCount: count(f.openTaskCount),
