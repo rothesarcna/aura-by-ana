@@ -3,6 +3,7 @@ import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { useProject } from "../../context/ProjectContext";
 import Icon from "../../components/Icons";
+import InstructorInbox from "./InstructorInbox";
 import { STATUSES } from "../../data/mockData";
 
 import {
@@ -45,6 +46,8 @@ export default function Overview() {
   /* ==========================================
      SEARCH AND FILTERS
   ========================================== */
+
+  const isInstructor = user?.role === "adviser";
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] =
@@ -137,7 +140,7 @@ export default function Overview() {
   ========================================== */
 
   const handleOpenAddModal = () => {
-    if (saving) return;
+    if (saving || isInstructor) return;
 
     clearError?.();
     setFormError("");
@@ -444,14 +447,16 @@ export default function Overview() {
             </p>
           </div>
 
-          <button
-            type="button"
-            className="btn btn-with-icon"
-            onClick={handleOpenAddModal}
-          >
-            <Icon name="plus" size={18} />
-            <span>Create New Project</span>
-          </button>
+          {!isInstructor && (
+            <button
+              type="button"
+              className="btn btn-with-icon"
+              onClick={handleOpenAddModal}
+            >
+              <Icon name="plus" size={18} />
+              <span>Create New Project</span>
+            </button>
+          )}
         </div>
 
         {/* Request errors */}
@@ -465,12 +470,18 @@ export default function Overview() {
           </div>
         )}
 
+        {isInstructor && (
+          <InstructorInbox
+            onRefreshProjects={() => actions.reload()}
+          />
+        )}
+
         {/* Section title and filters */}
 
         <div className="section-head">
           <div>
             <div className="section-title">
-              <h2>My Projects</h2>
+              <h2>{isInstructor ? "My Supervised Projects" : "My Projects"}</h2>
 
               <span className="pill">
                 {projectsList.length} Projects
