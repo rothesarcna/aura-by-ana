@@ -304,6 +304,11 @@ function AddFeedback() {
   const requestedComponent =
     params.get("componentId");
 
+  const {
+    componentId: scopedComponentId,
+    invalid: invalidSection,
+  } = useSectionContext();
+
   const initialComponent =
     (data.components || []).find(
       (component) =>
@@ -330,7 +335,14 @@ function AddFeedback() {
   } = useMutation();
 
   const components =
-    data.components || [];
+    (data.components || []).filter(
+      (component) =>
+        !component.archived &&
+        (
+          !scopedComponentId ||
+          sameId(component.id, scopedComponentId)
+        )
+    );
 
   const set = (key) => (event) => {
     const value = event.target.value;
@@ -345,6 +357,12 @@ function AddFeedback() {
 
   const submit = async (event) => {
     event.preventDefault();
+
+    if (invalidSection) {
+      return setError(
+        "The selected project section is unavailable."
+      );
+    }
 
     if (!permissions.canRecordFeedback) {
       return setError(
@@ -381,9 +399,12 @@ function AddFeedback() {
 
     if (successful(result)) {
       navigate(
-        result?.id
-          ? `/dashboard/feedback/details?id=${result.id}`
-          : "/dashboard/feedback/all"
+        sectionRoute(
+          result?.id
+            ? `/dashboard/feedback/details?id=${result.id}`
+            : "/dashboard/feedback/all",
+          scopedComponentId
+        )
       );
     }
   };
@@ -425,7 +446,7 @@ function AddFeedback() {
           <select
             value={form.componentId}
             onChange={set("componentId")}
-            disabled={saving}
+            disabled={saving || Boolean(scopedComponentId)}
             required
           >
             <option value="">
@@ -505,7 +526,10 @@ function AddFeedback() {
         <div className="btn-row">
           <Link
             className="btn ghost"
-            to="/dashboard/feedback/all"
+            to={sectionRoute(
+              "/dashboard/feedback/all",
+              scopedComponentId
+            )}
           >
             Cancel
           </Link>
@@ -2087,7 +2111,7 @@ function FeedbackDetailsContent({
       <div className="toolbar">
         <Link
           className="btn ghost"
-          to="/dashboard/feedback/all"
+          to={sectionRoute("/dashboard/feedback/all", new URLSearchParams(window.location.search).get("componentId"))}
         >
           Back to feedback
         </Link>
@@ -2383,6 +2407,11 @@ function FeedbackDetails() {
   const [params, setParams] =
     useSearchParams();
 
+  const {
+    componentId,
+    invalid,
+  } = useSectionContext();
+
   const requestedId =
     params.get("id");
 
@@ -2392,12 +2421,21 @@ function FeedbackDetails() {
   const history =
     data.feedbackHistory || [];
 
-  const feedback = requestedId
-    ? [...history, ...active].find(
-        (item) =>
-          sameId(item.id, requestedId)
-      )
-    : active[0];
+  const availableFeedback = filterSectionRecords(
+    [...history, ...active],
+    componentId
+  );
+
+  const feedback = invalid
+    ? null
+    : requestedId
+      ? availableFeedback.find(
+          (item) => sameId(item.id, requestedId)
+        )
+      : filterSectionRecords(
+          active,
+          componentId
+        )[0];
 
   if (!feedback) {
     return (
@@ -2412,7 +2450,7 @@ function FeedbackDetails() {
 
         <Link
           className="btn ghost"
-          to="/dashboard/feedback/all"
+          to={sectionRoute("/dashboard/feedback/all", new URLSearchParams(window.location.search).get("componentId"))}
         >
           Back to feedback
         </Link>
@@ -2428,11 +2466,14 @@ function FeedbackDetails() {
         feedback,
         history
       )}
-      onSelect={(id) =>
-        setParams({
-          id: String(id),
-        })
-      }
+      onSelect={(id) => {
+        const nextParams =
+          new URLSearchParams(params);
+
+        nextParams.set("id", String(id));
+
+        setParams(nextParams);
+      }}
     />
   );
 }
@@ -2517,7 +2558,7 @@ export default function Feedback({
         <FormError message={error} />
 
         <AddFeedback
-          key={data.project?.id}
+          key={`${data.project?.id}-${componentId}`}
         />
       </>
     );
