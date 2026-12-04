@@ -5,6 +5,7 @@ import { useProject } from "../../context/ProjectContext";
 import Icon from "../../components/Icons";
 import InstructorInbox from "./InstructorInbox";
 import StudentWorkspace from "./StudentWorkspace";
+import InstructorWorkspace from "./InstructorWorkspace";
 import { STATUSES } from "../../data/mockData";
 
 import {
@@ -1076,6 +1077,17 @@ export default function Overview() {
   if (permissions.isStudent && permissions.canAccess) {
     return (
       <StudentWorkspace
+        project={selectedProject}
+        user={user}
+        data={data}
+        overall={projectProgress(selectedProject)}
+      />
+    );
+  }
+
+if (permissions.isAdviser && permissions.canAccess) {
+    return (
+      <InstructorWorkspace
         project={selectedProject}
         user={user}
         data={data}

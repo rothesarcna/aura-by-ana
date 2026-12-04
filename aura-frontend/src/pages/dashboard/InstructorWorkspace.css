@@ -1,0 +1,129 @@
+/* Instructor workspace */
+
+.instructor-workspace {
+  min-width: 0;
+}
+
+.iw-review-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.dash .iw-review-summary a {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--text);
+  transition:
+    background 0.15s,
+    border-color 0.15s;
+}
+
+.dash .iw-review-summary a:hover {
+  background: var(--primary-soft);
+  border-color: var(--primary-border);
+}
+
+.iw-review-summary strong {
+  font-size: 24px;
+  line-height: 1.2;
+}
+
+.iw-review-summary small {
+  color: var(--muted);
+  font-size: var(--fs-xs, 12px);
+  overflow-wrap: anywhere;
+}
+
+.iw-review-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.iw-review-row:last-child {
+  border-bottom: none;
+}
+
+.iw-review-row .sw-row-content {
+  align-items: flex-start;
+  gap: 7px;
+}
+
+.dash .iw-review-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-height: 36px;
+  padding: 9px 14px;
+  border: 1px solid var(--primary-border);
+  border-radius: 10px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: var(--fs-xs, 12px);
+  font-weight: 600;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+
+.dash .iw-review-action:hover {
+  background: var(--primary);
+  color: #fff;
+}
+
+.iw-clamp {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.instructor-workspace .sw-card-footer a {
+  font-size: var(--fs-sm, 13px);
+  font-weight: 600;
+}
+
+.instructor-workspace .sw-card-footer a:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 600px) {
+  .iw-review-summary {
+    gap: 7px;
+  }
+
+  .dash .iw-review-summary a {
+    padding: 10px;
+  }
+
+  .iw-review-summary strong {
+    font-size: 20px;
+  }
+
+  .iw-review-row {
+    gap: 10px;
+  }
+
+  .dash .iw-review-action {
+    padding: 8px 10px;
+  }
+}
+
+@media (max-width: 360px) {
+  .iw-review-summary {
+    grid-template-columns: 1fr;
+  }
+}
