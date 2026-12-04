@@ -260,6 +260,28 @@ class SubmissionLifecycleApiTests {
         ));
     }
 
+    private void inviteAndAcceptInstructor(Account adviser)
+            throws Exception {
+
+        Long invitationId = readId(request(
+                post(projectPath() + "/invitations"),
+                owner,
+                """
+                {
+                    "email": "%s"
+                }
+                """.formatted(adviser.email()),
+                200
+        ));
+
+        request(
+                post("/api/invitations/" + invitationId + "/accept"),
+                adviser,
+                null,
+                200
+        );
+    }
+
     private String projectPath() {
 
         return "/api/projects/" + projectId;
@@ -765,7 +787,7 @@ class SubmissionLifecycleApiTests {
                 true
         );
 
-        addMember(adviser, "Member");
+        inviteAndAcceptInstructor(adviser);
 
         submit(owner, 201);
 
@@ -810,7 +832,7 @@ class SubmissionLifecycleApiTests {
                 true
         );
 
-        addMember(adviser, "Member");
+        inviteAndAcceptInstructor(adviser);
 
         submit(adviser, 403);
 
@@ -832,7 +854,7 @@ class SubmissionLifecycleApiTests {
                 true
         );
 
-        addMember(adviser, "Member");
+        inviteAndAcceptInstructor(adviser);
 
         submit(owner, 201);
 

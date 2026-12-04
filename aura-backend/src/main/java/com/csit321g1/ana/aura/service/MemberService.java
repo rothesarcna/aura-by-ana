@@ -590,7 +590,7 @@ return snapshots.load(ctx.project())
             );
         }
 
-        return users.findByEmailIgnoreCase(email)
+        User account = users.findByEmailIgnoreCase(email)
                 .orElseThrow(() ->
                     new BadRequestException(
                         "No registered AURA account "
@@ -599,6 +599,24 @@ return snapshots.load(ctx.project())
                         + "register first."
                     )
                 );
+
+        if ("adviser".equalsIgnoreCase(account.getRole())) {
+
+            throw new BadRequestException(
+                    "Instructors must be invited through "
+                    + "the instructor invitation system."
+            );
+        }
+
+        if (!"student".equalsIgnoreCase(account.getRole())) {
+
+            throw new BadRequestException(
+                    "Only registered student accounts "
+                    + "can be added as team members."
+            );
+        }
+
+        return account;
     }
 
     // ==========================================

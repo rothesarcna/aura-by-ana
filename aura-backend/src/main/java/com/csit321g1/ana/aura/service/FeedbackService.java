@@ -1,4 +1,3 @@
-
 package com.csit321g1.ana.aura.service;
 
 import com.csit321g1.ana.aura.dto.FeedbackDtos.FeedbackDetailResponse;
@@ -13,6 +12,7 @@ import com.csit321g1.ana.aura.dto.FeedbackDtos.VersionSummary;
 import com.csit321g1.ana.aura.dto.TaskDtos.TaskResponse;
 
 import com.csit321g1.ana.aura.exception.BadRequestException;
+import com.csit321g1.ana.aura.exception.ForbiddenException;
 
 import com.csit321g1.ana.aura.model.Feedback;
 import com.csit321g1.ana.aura.model.FeedbackReply;
@@ -137,24 +137,16 @@ public class FeedbackService {
             type = FeedbackType.CLARIFICATION;
         }
 
-        // Determine the recorded feedback author.
-
-        String givenBy = Text.clean(req.givenBy());
-
+        // Official feedback and questions use the authenticated identity.
+        boolean instructor = "adviser".equalsIgnoreCase(ctx.user().getRole());
+        if (type == FeedbackType.CLARIFICATION && instructor) {
+            throw new ForbiddenException("Instructors respond to clarification questions using replies.");
+        }
+        String givenBy = instructor || type == FeedbackType.CLARIFICATION
+                ? ctx.user().getFullName()
+                : Text.clean(req.givenBy());
         if (givenBy == null) {
-
-            boolean adviser =
-                    "adviser".equalsIgnoreCase(
-                            ctx.user().getRole()
-                    );
-
-            givenBy =
-                    adviser
-                    || type == FeedbackType.CLARIFICATION
-
-                            ? ctx.user().getFullName()
-
-                            : ctx.project().getAdviser();
+            givenBy = ctx.project().getAdviser();
         }
 
         Feedback feedback = new Feedback();
@@ -382,6 +374,19 @@ public class FeedbackService {
                         feedbackId
                 );
 
+        boolean instructor = "adviser".equalsIgnoreCase(ctx.user().getRole());
+        var recorder = old.getRecorded_by_id();
+        boolean official = recorder != null
+                && "adviser".equalsIgnoreCase(recorder.getRole());
+        boolean sameAuthor = recorder != null
+                && Objects.equals(recorder.getId(), ctx.user().getId());
+        if ((official || old.getType() == FeedbackType.CLARIFICATION) && !sameAuthor) {
+            throw new ForbiddenException("Only the original author can revise this record.");
+        }
+        if (instructor && old.getType() == FeedbackType.CLARIFICATION) {
+            throw new ForbiddenException("Respond to clarification questions using replies.");
+        }
+
         FeedbackLifecycle.requireEditable(old);
 
         List<Feedback> existingChain =
@@ -418,11 +423,10 @@ public class FeedbackService {
             );
         }
 
-        String givenBy =
-                Text.clean(req.givenBy());
-
+        String givenBy = instructor || old.getType() == FeedbackType.CLARIFICATION
+                ? ctx.user().getFullName()
+                : Text.clean(req.givenBy());
         if (givenBy == null) {
-
             givenBy = old.getGivenBy();
         }
 

@@ -1,4 +1,3 @@
-
 package com.csit321g1.ana.aura.service;
 
 import com.csit321g1.ana.aura.exception.BadRequestException;
@@ -227,6 +226,14 @@ public class AccessService {
         );
     }
 
+    public ProjectAccess requireStudent(Long projectId, Long userId) {
+        ProjectAccess ctx = require(projectId, userId);
+        if (!"student".equalsIgnoreCase(ctx.user().getRole())) {
+            throw new ForbiddenException("Only student accounts can modify academic work.");
+        }
+        return ctx;
+    }
+
     // ==========================================
     // REQUIRE PROJECT OWNERSHIP
     // ==========================================
@@ -282,7 +289,7 @@ public class AccessService {
 
     // ==========================================
     // TASK ASSIGNMENT PERMISSIONS
-    // OPTION A — CONTROLLED COLLABORATION
+    // OPTION A â€” CONTROLLED COLLABORATION
     // ==========================================
 
     /**

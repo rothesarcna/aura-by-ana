@@ -1,4 +1,3 @@
-
 package com.csit321g1.ana.aura.service;
 
 import com.csit321g1.ana.aura.dto.TaskDtos.TaskRequest;
@@ -147,7 +146,7 @@ public class TaskService {
             Long forcedFeedbackId
     ) {
         AccessService.ProjectAccess ctx =
-                access.require(projectId, userId);
+                access.requireStudent(projectId, userId);
 
         // Prevent conflicting feedback references.
         if (forcedFeedbackId != null
@@ -488,7 +487,7 @@ public class TaskService {
             TaskRequest req
     ) {
         AccessService.ProjectAccess ctx =
-                access.require(projectId, userId);
+                access.requireStudent(projectId, userId);
 
         RevisionTask task =
                 access.task(
@@ -669,7 +668,7 @@ public class TaskService {
             TaskStatusRequest req
     ) {
         AccessService.ProjectAccess ctx =
-                access.require(projectId, userId);
+                access.requireStudent(projectId, userId);
 
         RevisionTask task =
                 access.task(
@@ -758,7 +757,7 @@ public class TaskService {
             Long taskId
     ) {
         AccessService.ProjectAccess ctx =
-                access.require(projectId, userId);
+                access.requireStudent(projectId, userId);
 
         RevisionTask task =
                 access.task(

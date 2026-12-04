@@ -65,7 +65,7 @@ public class ComponentService {
     ) {
 
         AccessService.ProjectAccess ctx =
-                access.require(projectId, userId);
+                access.requireStudent(projectId, userId);
 
         SubmissionLifecycle.requireInitialStatus(
                 req.status()
@@ -251,7 +251,7 @@ public class ComponentService {
     ) {
 
         AccessService.ProjectAccess ctx =
-                access.require(projectId, userId);
+                access.requireStudent(projectId, userId);
 
         ProjectComponent c =
                 access.component(
@@ -610,10 +610,9 @@ public class ComponentService {
     ) {
 
         AccessService.ProjectAccess ctx =
-                access.requireOwner(
-                        projectId,
-                        userId
-                );
+                access.requireStudent(projectId, userId);
+
+        access.requireOwner(ctx);
 
         ProjectComponent c =
                 access.component(
