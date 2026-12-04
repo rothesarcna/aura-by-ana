@@ -657,3 +657,51 @@
     transition: none;
   }
 }
+
+/* =========================================
+   CONTEXTUAL TASK CREATION
+   ========================================= */
+
+.feedback-assistant.aura-action-ai {
+  gap: 12px;
+}
+
+.aura-action-switch {
+  margin: 12px 0;
+}
+
+.form.aura-action-form {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.form.aura-action-form > .full {
+  grid-column: 1 / -1;
+}
+
+.form.aura-action-form > label {
+  min-width: 0;
+}
+
+.form.aura-action-form textarea {
+  min-height: 100px;
+  resize: vertical;
+}
+
+.aura-action-suggestion > label {
+  flex-direction: row;
+  justify-content: flex-start;
+}
+
+.aura-action-suggestion > label > input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+}
+
+@media (max-width: 720px) {
+  .form.aura-action-form {
+    grid-template-columns: 1fr;
+  }
+}

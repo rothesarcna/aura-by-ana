@@ -55,6 +55,7 @@ import {
 } from "lucide-react";
 
 import ClarificationTracker from "./ClarificationTracker";
+import NextActionSuggestions from "./NextActionSuggestions";
 
 import "./FeedbackAssistant.css";
 
@@ -576,6 +577,8 @@ function NextActions({
   const [form, setForm] =
     useState(initialForm);
 
+  const [creationMode, setCreationMode] = useState("");
+  const [aiBusy, setAiBusy] = useState(false);
   const [busyTask, setBusyTask] =
     useState(null);
 
@@ -820,7 +823,7 @@ function NextActions({
                 aria-label={`Status for ${task.title}`}
                 value={task.status}
                 disabled={
-                  saving ||
+                  saving || aiBusy ||
                   busyTask !== null
                 }
                 onChange={(event) =>
@@ -857,7 +860,7 @@ function NextActions({
                   type="button"
                   className="btn ghost small danger"
                   disabled={
-                    saving ||
+                    saving || aiBusy ||
                     busyTask !== null
                   }
                   onClick={() =>
@@ -880,12 +883,50 @@ function NextActions({
         )}
 
       {canCreate && (
+        <div className="btn-row aura-action-switch">
+          {feedback.type === "feedback" && (
+            <button type="button" className="btn ghost"
+              aria-expanded={creationMode !== "manual"}
+              disabled={saving || aiBusy || busyTask !== null}
+              onClick={() => setCreationMode("")}>
+              AI suggestions
+            </button>
+          )}
+          <button type="button" className="btn ghost"
+            aria-expanded={creationMode === "manual"}
+            disabled={saving || aiBusy || busyTask !== null}
+            onClick={() => setCreationMode(mode => mode === "manual" ? "" : "manual")}>
+            Create manually
+          </button>
+        </div>
+      )}
+
+      {canCreate && feedback.type === "feedback" && creationMode !== "manual" && (
+        <NextActionSuggestions
+          key={`${data.project?.id}-${feedback.id}`}
+          projectId={data.project?.id}
+          feedback={feedback}
+          existingTasks={(data.tasks || []).filter(
+            (task) =>
+              sameId(
+                task.componentId,
+                feedback.componentId
+              )
+          )}
+          permissions={permissions}
+          actions={actions}
+          disabled={saving || busyTask !== null}
+          onBusyChange={setAiBusy}
+        />
+      )}
+
+      {canCreate && creationMode === "manual" && (
         <form
-          className="form row"
+          className="form aura-action-form"
           onSubmit={add}
         >
           <label className="full">
-            New action *
+            Manual action *
 
             <input
               value={form.title}
@@ -996,7 +1037,7 @@ function NextActions({
             >
               {saving
                 ? "Saving..."
-                : "Add action"}
+                : "Add manual action"}
             </button>
 
             <Link
@@ -1009,7 +1050,7 @@ function NextActions({
         </form>
       )}
 
-      {!canCreate && tasks.length > 0 && (
+      {(canCreate && creationMode !== "manual" || !canCreate && tasks.length > 0) && (
         <Link
           className="btn ghost small"
           to="/dashboard/team/tasks"
