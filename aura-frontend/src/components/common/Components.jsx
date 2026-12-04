@@ -14,6 +14,7 @@ import {
 
 import ComponentForm from "./ComponentForm";
 import SubmissionPanel from "./SubmissionPanel";
+import SectionOverview from "./SectionOverview";
 
 import {
   Card,
@@ -437,149 +438,17 @@ export default function Components({ view }) {
           dateLabel="Due"
         />
 
-        <Card>
-          {components.length === 0 ? (
-            <Empty
-              text="No components yet. Add your first chapter, diagram, prototype or presentation."
-            />
-          ) : shownComponents.length === 0 ? (
-            <Empty
-              text="No components match your filters."
-            />
-          ) : (
-            <div
-              style={{
-                overflowX: "auto",
-              }}
-            >
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Component</th>
-                    <th>Status</th>
-                    <th>Progress</th>
-                    <th>Due</th>
-                    <th>Owner</th>
-                    <th />
-                  </tr>
-                </thead>
-
-                <tbody>
-                  {shownComponents.map(
-                    (component) => (
-                      <tr key={component.id}>
-                        <td>
-                          <strong>
-                            {component.name}
-                          </strong>
-
-                          {component.type && (
-                            <div className="muted">
-                              <small>
-                                {component.type}
-                              </small>
-                            </div>
-                          )}
-                        </td>
-
-                        <td>
-                          <StatusBadge
-                            status={
-                              component.status
-                            }
-                          />
-                        </td>
-
-                        <td
-                          style={{
-                            minWidth: 120,
-                          }}
-                        >
-                          <SectionProgress component={component} />
-                        </td>
-
-                        <td>
-                          {formatDate(
-                            component.due
-                          )}
-
-                          {component.overdue && (
-                            <div className="danger">
-                              <small>
-                                Overdue
-                              </small>
-                            </div>
-                          )}
-                        </td>
-
-                        <td>
-                          {ownerName(component)}
-                        </td>
-
-                        <td
-                          style={{
-                            whiteSpace: "nowrap",
-                          }}
-                        >
-                          <Link
-                            to={`/dashboard/components/details?id=${component.id}`}
-                          >
-                            Details
-                          </Link>
-
-                          {" "}
-
-                          {permissions.canEditComponent && (
-                            <button
-                              type="button"
-                              className="btn ghost small"
-                              disabled={
-                                busyId !== null ||
-                                formOpen
-                              }
-                              onClick={() =>
-                                openEditForm(
-                                  component
-                                )
-                              }
-                            >
-                              Edit
-                            </button>
-                          )}
-
-                          {" "}
-
-                          {permissions.canArchiveComponent && (
-                            <button
-                              type="button"
-                              className="btn ghost small danger"
-                              disabled={
-                                busyId !== null ||
-                                formOpen
-                              }
-                              onClick={() =>
-                                archiveComponent(
-                                  component
-                                )
-                              }
-                            >
-                              {sameId(
-                                busyId,
-                                component.id
-                              )
-                                ? "Archiving..."
-                                : "Archive"}
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    )
-                  )}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </Card>
+        <SectionOverview
+          components={components}
+          shownComponents={shownComponents}
+          feedback={feedback}
+          permissions={permissions}
+          ownerName={ownerName}
+          busyId={busyId}
+          formOpen={formOpen}
+          onEdit={openEditForm}
+          onArchive={archiveComponent}
+        />
       </>
     );
   }

@@ -407,7 +407,11 @@ describe("project components", () => {
         "Chapter 4: Results"
       );
 
-    const row = component.closest("tr");
+    const row = screen.getByRole("article", {
+      name: "Chapter 4: Results",
+    });
+
+    expect(row).toContainElement(component);
 
     await ui.click(
       within(row).getByRole("button", {
