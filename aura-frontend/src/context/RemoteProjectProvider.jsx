@@ -778,6 +778,16 @@ return result;
       text,
       clarifiesFeedbackId,
     }) => {
+      const isClarification =
+        String(type || "").toLowerCase() === "clarification" ||
+        Boolean(clarifiesFeedbackId);
+
+      if (isClarification && !permissions.canModifyWork) {
+        return fail(
+          "Only students can request clarification. Instructors can respond using replies."
+        );
+      }
+
       if (!permissions.canRecordFeedback) {
         return fail("Project access is required.");
       }
@@ -853,6 +863,12 @@ return result;
 
       if (validation) {
         return fail(validation);
+      }
+
+      if (!permissions.canReviseFeedback(feedback)) {
+        return fail(
+          "Only the authorized author can revise this feedback."
+        );
       }
 
       const content = String(text || "").trim();

@@ -229,6 +229,12 @@ export const mapFeedback = (f) => ({
 
   author: f.givenBy || f.recordedBy || "",
 
+  recordedBy: f.recordedBy || "",
+  recordedByUserId: sid(f.recordedByUserId),
+  recordedByRole: String(f.recordedByRole || "")
+    .trim()
+    .toLowerCase(),
+
   date: f.receivedOn || f.createdAt,
 
   text: f.text,

@@ -692,6 +692,14 @@ public class ProjectSnapshot {
                         ? null
                         : f.getRecorded_by_id().getFullName(),
 
+                f.getRecorded_by_id() == null
+                        ? null
+                        : f.getRecorded_by_id().getId(),
+
+                f.getRecorded_by_id() == null
+                        ? null
+                        : f.getRecorded_by_id().getRole(),
+
                 f.getCreatedAt(),
                 f.getResolvedAt(),
 

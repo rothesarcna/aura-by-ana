@@ -109,7 +109,7 @@ function ClarificationForm({ onCancel }) {
 
     if (saving) return;
 
-    if (!permissions.canRecordFeedback) {
+    if (!permissions.canModifyWork) {
       setError(
         "You do not have permission to record clarification requests."
       );
@@ -180,7 +180,7 @@ function ClarificationForm({ onCancel }) {
     }
   };
 
-  if (!permissions.canRecordFeedback) {
+  if (!permissions.canModifyWork) {
     return null;
   }
 
@@ -661,7 +661,7 @@ function TrackerContent() {
         to their original feedback.
       </p>
 
-      {permissions.canRecordFeedback &&
+      {permissions.canModifyWork &&
         !creating && (
           <div className="toolbar">
             <button

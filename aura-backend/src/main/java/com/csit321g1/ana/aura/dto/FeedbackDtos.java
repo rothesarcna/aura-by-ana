@@ -54,6 +54,8 @@ public final class FeedbackDtos {
         int openTaskCount,
         int totalTaskCount,
         String recordedBy,
+        Long recordedByUserId,
+        String recordedByRole,
         Instant createdAt,
         Instant resolvedAt,
         List<ReplyResponse> replies,

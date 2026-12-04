@@ -315,7 +315,7 @@ function AddFeedback() {
     componentId:
       initialComponent?.id || "",
     type: "feedback",
-    givenBy: data.project?.adviser || "",
+    givenBy: permissions.isAdviser ? user?.fullName || "" : data.project?.adviser || "",
     text: "",
   });
 
@@ -371,7 +371,7 @@ function AddFeedback() {
     const result = await execute(() =>
       actions.addFeedback({
         ...form,
-        givenBy: form.givenBy.trim(),
+        givenBy: permissions.isAdviser || form.type === "clarification" ? user?.fullName || "" : form.givenBy.trim(),
         text: form.text.trim(),
       })
     );
@@ -465,9 +465,11 @@ function AddFeedback() {
               Feedback received
             </option>
 
-            <option value="clarification">
-              Clarification request
-            </option>
+            {permissions.canModifyWork && (
+              <option value="clarification">
+                Clarification request
+              </option>
+            )}
           </select>
         </label>
 
@@ -477,9 +479,10 @@ function AddFeedback() {
             : "Given by"}
 
           <input
-            value={form.givenBy}
+            value={permissions.isAdviser || form.type === "clarification" ? user?.fullName || "" : form.givenBy}
             onChange={set("givenBy")}
             disabled={saving}
+            readOnly={permissions.isAdviser || form.type === "clarification"}
           />
         </label>
 
@@ -1206,7 +1209,7 @@ function ReviseFeedback({
   } = useMutation();
 
   if (
-    !permissions.canRecordFeedback ||
+    !permissions.canReviseFeedback(feedback) ||
     feedback.status === "Superseded"
   ) {
     return null;
@@ -1349,7 +1352,7 @@ function FlagUnclear({ feedback }) {
   } = useMutation();
 
   if (
-    !permissions.canRecordFeedback ||
+    !permissions.canRequestClarification ||
     feedback.status === "Superseded"
   ) {
     return null;

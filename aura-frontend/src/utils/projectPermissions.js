@@ -246,6 +246,48 @@ export function getProjectPermissions(
       !sameId(member.userId, project?.ownerId)
     );
 
+  const canRequestClarification = canModifyWork;
+
+  const canReviseFeedback = (feedback) => {
+    if (!canAccess || !feedback || feedback.archived) {
+      return false;
+    }
+
+    if (feedback.status === "Superseded") {
+      return false;
+    }
+
+    if (
+      feedback.projectId &&
+      !sameId(feedback.projectId, project?.id)
+    ) {
+      return false;
+    }
+
+    const clarification =
+      String(feedback.type || "").toLowerCase() ===
+      "clarification";
+
+    const official = isAdviserRole(
+      feedback.recordedByRole
+    );
+
+    const sameAuthor = sameId(
+      feedback.recordedByUserId,
+      user?.id
+    );
+
+    if (clarification) {
+      return isStudent && sameAuthor;
+    }
+
+    if (official) {
+      return sameAuthor;
+    }
+
+    return true;
+  };
+
   // Permission contract
 
   return {
@@ -273,6 +315,8 @@ export function getProjectPermissions(
     canArchiveComponent: canManage,
 
     canRecordFeedback: canAccess,
+    canRequestClarification,
+    canReviseFeedback,
     canRecordRevision: canModifyWork,
 
     canCreateTask: canModifyWork,

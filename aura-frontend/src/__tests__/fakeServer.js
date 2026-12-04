@@ -1951,6 +1951,8 @@ export function installFakeServer({
               body.clarifiesFeedbackId ?? null,
 
             recordedBy: user.fullName,
+            recordedByUserId: user.id,
+            recordedByRole: user.role || "student",
 
             createdAt: now(),
 
@@ -2017,6 +2019,40 @@ export function installFakeServer({
           action === "revise" &&
           method === "post"
         ) {
+          const clarification =
+            String(feedback.type || "").toLowerCase() ===
+            "clarification";
+
+          const official =
+            String(feedback.recordedByRole || "")
+              .toLowerCase() === "adviser";
+
+          const instructor =
+            String(user.role || "").toLowerCase() ===
+            "adviser";
+
+          const sameAuthor =
+            feedback.recordedByUserId != null &&
+            String(feedback.recordedByUserId) ===
+            String(user.id);
+
+          if (
+            (official || clarification) &&
+            !sameAuthor
+          ) {
+            fail(
+              403,
+              "Only the original author can revise this record."
+            );
+          }
+
+          if (instructor && clarification) {
+            fail(
+              403,
+              "Respond to clarification questions using replies."
+            );
+          }
+
           if (
             feedback.status === "Superseded"
           ) {
@@ -2052,6 +2088,15 @@ export function installFakeServer({
             version: feedback.version + 1,
 
             previousFeedbackId: feedback.id,
+
+            recordedBy: user.fullName,
+            recordedByUserId: user.id,
+            recordedByRole: user.role || "student",
+
+            givenBy:
+              instructor || clarification
+                ? user.fullName
+                : body.givenBy || feedback.givenBy,
 
             receivedOn: today(),
 
