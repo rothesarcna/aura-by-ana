@@ -1012,7 +1012,7 @@ function TaskRow({ task, permissions }) {
     permissions.canAssignOthers;
 
   const eligibleMembers =
-    permissions.registeredMembers;
+    permissions.assignableMembers;
 
   const hasCurrentAssignee =
     eligibleMembers.some(
@@ -1867,16 +1867,31 @@ export default function Team({ view }) {
           value={filters}
           onChange={setFilters}
           statuses={TASK_STATUSES}
-          members={activeMembers}
+          members={activeMembers.filter(
+            (member) =>
+              String(member.accountRole || "")
+                .toLowerCase() !== "adviser"
+          )}
           dateLabel="Due"
         />
 
         <Card title="Assigned tasks">
-          {!permissions.isOwner && (
+          {permissions.isAdviser ? (
+            <p className="muted">
+              Monitor student revision tasks, deadlines
+              and completion status. Students are
+              responsible for carrying out their assigned work.
+            </p>
+          ) : !permissions.isOwner ? (
             <p className="muted">
               You can view all project tasks,
               but only update tasks assigned
               to your account.
+            </p>
+          ) : (
+            <p className="muted">
+              Assign revision tasks to registered students
+              and monitor the team's progress.
             </p>
           )}
 
