@@ -975,7 +975,7 @@ function RevisionCard({ revision }) {
         ))
       )}
 
-      {revision.status !== "Approved" && (
+      {permissions.canCreateTask && revision.status !== "Approved" && (
         <AddTask revision={revision} />
       )}
 
@@ -984,7 +984,7 @@ function RevisionCard({ revision }) {
           className="alert"
           style={{ marginTop: 12 }}
         >
-          Complete the remaining{" "}
+          {permissions.isAdviser ? "Students must complete the remaining" : "Complete the remaining"}{" "}
           {unfinished} revision task(s)
           before resubmitting this section.
         </div>
@@ -1026,7 +1026,7 @@ function RevisionCard({ revision }) {
           className="btn ghost small"
           to="/dashboard/team/tasks"
         >
-          View next actions
+          {permissions.isAdviser ? "View revision tasks" : "View next actions"}
         </Link>
 
         <Link
@@ -1121,7 +1121,7 @@ export default function Revisions({
         </Card>
       </div>
 
-      {status !== "Approved" && (
+      {permissions.canCreateTask && status !== "Approved" && (
         <NewRevision
           key={`${projectId}-${view}`}
         />
