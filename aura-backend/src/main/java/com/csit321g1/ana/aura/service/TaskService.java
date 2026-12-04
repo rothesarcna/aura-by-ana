@@ -47,6 +47,7 @@ public class TaskService {
     private final SnapshotService snapshots;
     private final HistoryService history;
     private final NotificationService notifications;
+    private final SectionLockService sectionLocks;
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -57,7 +58,8 @@ public class TaskService {
             AccessService access,
             SnapshotService snapshots,
             HistoryService history,
-            NotificationService notifications
+            NotificationService notifications,
+            SectionLockService sectionLocks
     ) {
         this.tasks = tasks;
         this.feedbackRepo = feedbackRepo;
@@ -65,6 +67,7 @@ public class TaskService {
         this.snapshots = snapshots;
         this.history = history;
         this.notifications = notifications;
+        this.sectionLocks = sectionLocks;
     }
 
     // ==========================================
@@ -125,28 +128,17 @@ public class TaskService {
             Long projectId,
             Long componentId
     ) {
-        ProjectComponent component =
-                tasks.lockActiveComponent(
-                        projectId,
-                        componentId
-                ).orElseThrow(
-                        () -> new BadRequestException(
-                                "This task belongs to an archived "
-                                + "or unavailable project section."
-                        )
-                );
-
-        // A locking query can return an entity
-        // already present in the persistence context.
-        // Refresh its state while holding the lock.
-        entityManager.refresh(
-                component,
-                LockModeType.PESSIMISTIC_WRITE
-        );
-
-        validateActiveComponent(component);
-
-        return component;
+        try {
+            return sectionLocks.lockActiveSection(
+                    projectId,
+                    componentId
+            );
+        } catch (NotFoundException ex) {
+            throw new BadRequestException(
+                    "This task belongs to an archived "
+                    + "or unavailable project section."
+            );
+        }
     }
 
     private RevisionTask lockTaskForMutation(

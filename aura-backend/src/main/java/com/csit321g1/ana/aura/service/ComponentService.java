@@ -16,6 +16,10 @@ import com.csit321g1.ana.aura.model.WorkStatus;
 import com.csit321g1.ana.aura.repository.ProjectComponentRepository;
 import com.csit321g1.ana.aura.repository.SubmissionRepository;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
+import jakarta.persistence.PersistenceContext;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -37,6 +41,10 @@ public class ComponentService {
     private final SnapshotService snapshots;
     private final HistoryService history;
     private final NotificationService notifications;
+    private final SectionLockService sectionLocks;
+
+    @PersistenceContext
+    private EntityManager entityManager;
 
     public ComponentService(
             ProjectComponentRepository components,
@@ -44,7 +52,8 @@ public class ComponentService {
             AccessService access,
             SnapshotService snapshots,
             HistoryService history,
-            NotificationService notifications
+            NotificationService notifications,
+            SectionLockService sectionLocks
     ) {
         this.components = components;
         this.submissions = submissions;
@@ -52,6 +61,7 @@ public class ComponentService {
         this.snapshots = snapshots;
         this.history = history;
         this.notifications = notifications;
+        this.sectionLocks = sectionLocks;
     }
 
     // ==========================================
@@ -254,7 +264,7 @@ public class ComponentService {
                 access.requireStudent(projectId, userId);
 
         ProjectComponent c =
-                access.component(
+                sectionLocks.lockActiveSection(
                         projectId,
                         componentId
                 );
@@ -393,7 +403,7 @@ public class ComponentService {
                 access.require(projectId, userId);
 
         ProjectComponent c =
-                access.component(
+                sectionLocks.lockActiveSection(
                         projectId,
                         componentId
                 );
@@ -441,7 +451,7 @@ public class ComponentService {
 
         SubmissionLifecycle.requireCompletedTasks(
                 after,
-                snap.componentOpenTaskCount(componentId)
+                sectionLocks.countUnfinishedTasks(c)
         );
 
         // ======================================
@@ -449,7 +459,7 @@ public class ComponentService {
         // ======================================
 
         List<Submission> versions =
-                submissions.findVersionHistory(
+                submissions.findVersionHistoryForUpdate(
                         componentId
                 );
 
@@ -463,6 +473,11 @@ public class ComponentService {
         }
 
         Submission latest = versions.get(0);
+
+        entityManager.refresh(
+                latest,
+                LockModeType.PESSIMISTIC_WRITE
+        );
 
         if (latest.getStatus() != before) {
 
@@ -615,7 +630,7 @@ public class ComponentService {
         access.requireOwner(ctx);
 
         ProjectComponent c =
-                access.component(
+                sectionLocks.lockActiveSection(
                         projectId,
                         componentId
                 );

@@ -1,3 +1,4 @@
+
 package com.csit321g1.ana.aura.service;
 
 import com.csit321g1.ana.aura.dto.SubmissionDtos.SubmissionRequest;
@@ -13,11 +14,16 @@ import com.csit321g1.ana.aura.model.WorkStatus;
 import com.csit321g1.ana.aura.repository.ProjectComponentRepository;
 import com.csit321g1.ana.aura.repository.SubmissionRepository;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
+import jakarta.persistence.PersistenceContext;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 
 @Service
 @Transactional
@@ -28,22 +34,25 @@ public class SubmissionService {
     private final AccessService access;
     private final HistoryService history;
     private final NotificationService notifications;
-    private final SnapshotService snapshots;
+    private final SectionLockService sectionLocks;
+
+    @PersistenceContext
+    private EntityManager entityManager;
 
     public SubmissionService(
             SubmissionRepository submissions,
             ProjectComponentRepository components,
             AccessService access,
             HistoryService history,
-            SnapshotService snapshots,
+            SectionLockService sectionLocks,
             NotificationService notifications
     ) {
         this.submissions = submissions;
         this.components = components;
         this.access = access;
         this.history = history;
+        this.sectionLocks = sectionLocks;
         this.notifications = notifications;
-        this.snapshots = snapshots;
     }
 
     // ==========================================
@@ -58,12 +67,48 @@ public class SubmissionService {
     ) {
 
         AccessService.ProjectAccess ctx =
-                access.require(projectId, userId);
+                access.requireStudent(projectId, userId);
 
-        SubmissionLifecycle.requireStudentSubmission(ctx);
+        // ======================================
+        // VALIDATE SUBMISSION REFERENCE
+        // ======================================
+
+        String reference = Text.clean(req.reference());
+
+        if (reference == null || reference.isBlank()) {
+            throw new BadRequestException(
+                    "A submission reference is required."
+            );
+        }
+
+        if (reference.length() > 500) {
+            throw new BadRequestException(
+                    "The submission reference cannot "
+                    + "exceed 500 characters."
+            );
+        }
+
+        String notes = Text.clean(req.notes());
+
+        if (notes != null && notes.length() > 2000) {
+            throw new BadRequestException(
+                    "Submission notes cannot exceed "
+                    + "2000 characters."
+            );
+        }
+
+        // ======================================
+        // ACQUIRE SHARED SECTION LOCK
+        // ======================================
 
         ProjectComponent component =
-                access.component(projectId, componentId);
+                sectionLocks.lockActiveSection(
+                        projectId,
+                        componentId
+                );
+
+        // Read the current status only after
+        // acquiring and refreshing the section lock.
 
         WorkStatus before = component.getStatus();
 
@@ -74,59 +119,50 @@ public class SubmissionService {
                 after == WorkStatus.RESUBMITTED;
 
         // ======================================
-        // VALIDATE SUBMISSION REFERENCE
+        // VERIFY TASK COMPLETION
         // ======================================
 
-        String reference = Text.clean(req.reference());
+        if (resubmission) {
 
-        if (reference == null || reference.isBlank()) {
+            int unfinished =
+                    sectionLocks.countUnfinishedTasks(
+                            component
+                    );
 
-            throw new BadRequestException(
-                    "A submission reference is required."
-            );
-        }
-
-        if (reference.length() > 500) {
-
-            throw new BadRequestException(
-                    "The submission reference cannot "
-                    + "exceed 500 characters."
-            );
-        }
-
-        String notes = Text.clean(req.notes());
-
-        if (notes != null && notes.length() > 2000) {
-
-            throw new BadRequestException(
-                    "Submission notes cannot exceed "
-                    + "2000 characters."
+            SubmissionLifecycle.requireCompletedTasks(
+                    after,
+                    unfinished
             );
         }
 
         // ======================================
-        // VALIDATE TASK COMPLETION
-        // ======================================
-
-        ProjectSnapshot snap =
-                snapshots.load(ctx.project());
-
-        SubmissionLifecycle.requireCompletedTasks(
-                after,
-                snap.componentOpenTaskCount(componentId)
-        );
-
-        // ======================================
-        // VALIDATE SUBMISSION HISTORY
+        // LOAD CURRENT SUBMISSION HISTORY
         // ======================================
 
         List<Submission> versions =
-                submissions.findVersionHistory(componentId);
+                submissions.findVersionHistoryForUpdate(
+                        componentId
+                );
+
+        // Refresh managed entities so workflow
+        // decisions use their current persisted state.
+
+        for (Submission version : versions) {
+
+            entityManager.refresh(
+                    version,
+                    LockModeType.PESSIMISTIC_WRITE
+            );
+        }
 
         Submission latest =
                 versions.isEmpty()
                         ? null
                         : versions.get(0);
+
+        // ======================================
+        // VALIDATE SUBMISSION HISTORY
+        // ======================================
 
         if (!resubmission && latest != null) {
 
@@ -160,6 +196,9 @@ public class SubmissionService {
         // ======================================
         // DETERMINE NEXT VERSION
         // ======================================
+
+        // Version allocation is protected by
+        // the shared section write lock.
 
         int nextVersion =
                 versions.stream()
@@ -225,6 +264,10 @@ public class SubmissionService {
         )
         .save();
 
+        // ======================================
+        // NOTIFY PROJECT MEMBERS
+        // ======================================
+
         notifications.notifyProject(
                 ctx.project(),
                 ctx.user(),
@@ -233,7 +276,7 @@ public class SubmissionService {
                         : "WORK_SUBMITTED",
                 ctx.user().getFullName()
                         + " "
-                        + action.toLowerCase(java.util.Locale.ROOT)
+                        + action.toLowerCase(Locale.ROOT)
                         + " "
                         + component.getName()
                         + " (version "
