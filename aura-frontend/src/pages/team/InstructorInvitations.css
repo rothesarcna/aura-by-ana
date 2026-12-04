@@ -1,0 +1,15 @@
+.aura-supervision { display: grid; gap: 16px; }
+.aura-supervision p, .aura-supervision h3 { margin: 0; }
+.aura-supervision-empty, .aura-supervision-invitation { border: 1px solid #dce5df; border-radius: 12px; padding: 16px; display: grid; gap: 8px; }
+.aura-supervision-empty { background: #f8faf9; color: #243c32; }
+.aura-supervision-person { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.aura-supervision-identity { flex: 1; min-width: 0; display: grid; gap: 3px; overflow-wrap: anywhere; }
+.aura-supervision-status { border-radius: 999px; padding: 5px 10px; font-size: 12px; font-weight: 600; background: #eef1f3; color: #475569; }
+.aura-supervision-status.pending { background: #fff3d6; color: #805600; }
+.aura-supervision-status.accepted { background: #e2f3e7; color: #176239; }
+.aura-supervision-status.declined { background: #fce8e8; color: #a12d2d; }
+.aura-supervision-notice { padding: 12px; border-radius: 8px; background: #e2f3e7; color: #176239; }
+.aura-supervision-heading, .aura-supervision-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.aura-supervision-footer { border-top: 1px solid #dce5df; padding-top: 12px; margin-top: 4px; }
+.aura-supervision-form { margin: 0; }
+.aura-supervision-form input { width: 100%; box-sizing: border-box; }

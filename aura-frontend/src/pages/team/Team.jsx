@@ -20,6 +20,8 @@ import {
   getProjectPermissions,
 } from "../../utils/projectPermissions";
 
+import InstructorInvitations from "./InstructorInvitations";
+
 import { projectApi } from "../../services/projectApi";
 
 /* ==========================================
@@ -547,7 +549,7 @@ function MemberCard({
       <div style={{ marginTop: 12 }}>
         <small className="muted">
           {member.openTaskCount || 0}
-          {" open tasks · "}
+          {" open tasks \u00b7 "}
           {member.ownedComponentCount || 0}
           {" owned sections"}
         </small>
@@ -569,14 +571,14 @@ function MemberCard({
           className="btn-row"
           style={{ marginTop: 16 }}
         >
-          <button
+          {member.accountRole !== "adviser" && <button
             type="button"
             className="btn ghost small"
             onClick={() => setMode("edit")}
             disabled={busy}
           >
             Edit role
-          </button>
+          </button>}
 
           {!member.registered && (
             <button
@@ -886,7 +888,7 @@ function AddTask({ permissions }) {
                     value={item.id}
                   >
                     {item.text.length > 80
-                      ? `${item.text.slice(0, 80)}…`
+                      ? `${item.text.slice(0, 80)}...`
                       : item.text}
                   </option>
                 )
@@ -906,7 +908,7 @@ function AddTask({ permissions }) {
             >
               {permissions.isOwner && (
                 <option value="">
-                  — Unassigned —
+                  - Unassigned -
                 </option>
               )}
 
@@ -1117,7 +1119,7 @@ function TaskRow({ task, permissions }) {
               }
             >
               <option value="">
-                — Unassigned —
+                - Unassigned -
               </option>
 
               {task.assignee &&
@@ -1168,7 +1170,7 @@ function TaskRow({ task, permissions }) {
           ) : (
             task.due
               ? formatDate(task.due)
-              : "—"
+              : "-"
           )}
         </td>
 
@@ -1206,7 +1208,7 @@ function TaskRow({ task, permissions }) {
               disabled={busy}
               onClick={remove}
             >
-              ✕
+              Delete
             </button>
           )}
         </td>
@@ -1629,9 +1631,9 @@ function TeamProgress({
 
               <small className="muted">
                 {member.openTaskCount || 0}
-                {" open · "}
+                {" open \u00b7 "}
                 {member.overdueTaskCount || 0}
-                {" overdue · "}
+                {" overdue \u00b7 "}
                 {member.ownedComponentCount || 0}
                 {" owned sections"}
               </small>
@@ -1693,12 +1695,12 @@ function TeamProgress({
 
           <small className="muted">
             {analytics.outstandingTasks || 0}
-            {" open task(s) · "}
+            {" open task(s) \u00b7 "}
             {analytics.unresolvedFeedback || 0}
             {" unresolved feedback"}
 
             {analytics.avgDaysToCompleteTask != null
-              ? ` · average ${analytics.avgDaysToCompleteTask} day(s) to finish a task`
+              ? ` \u00b7 average ${analytics.avgDaysToCompleteTask} day(s) to finish a task`
               : ""}
           </small>
         </Card>
@@ -1719,6 +1721,7 @@ export default function Team({ view }) {
     permissions: contextPermissions,
     remote,
     error,
+    actions,
   } = useProject();
 
   const {
@@ -1760,18 +1763,20 @@ export default function Team({ view }) {
   ======================================== */
 
   if (view === "members") {
+    const instructors = activeMembers.filter(member => member.accountRole === "adviser");
+    const students = activeMembers.filter(member => member.accountRole !== "adviser");
     return (
       <>
         {requestError}
 
         <div className="grid-3">
-          {activeMembers.length === 0 && (
+          {students.length === 0 && (
             <Card>
               <Empty text="No members yet." />
             </Card>
           )}
 
-          {activeMembers.map((member) => (
+          {students.map((member) => (
             <MemberCard
               key={`${projectId}-${member.id}`}
               member={member}
@@ -1779,6 +1784,20 @@ export default function Team({ view }) {
             />
           ))}
         </div>
+
+        <InstructorInvitations
+          key={`${projectId}-${user?.id}`}
+          projectId={projectId}
+          instructors={instructors}
+          canInvite={Boolean(remote && projectId && permissions.isOwner && user?.role === "student")}
+          onRefresh={() => actions.reload?.()}
+        />
+
+        {permissions.canManageMembers && instructors.length > 0 && (
+          <div className="grid-3">
+            {instructors.map(member => <MemberCard key={member.id} member={member} permissions={permissions} />)}
+          </div>
+        )}
 
         {permissions.canManageMembers ? (
           <AddMember key={projectId} />
