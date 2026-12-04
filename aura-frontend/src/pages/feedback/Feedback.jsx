@@ -203,7 +203,7 @@ function FeedbackList({ items }) {
         return (
           <Link
             key={feedback.id}
-            to={`/dashboard/feedback/details?id=${feedback.id}`}
+            to={sectionRoute(`/dashboard/feedback/details?id=${feedback.id}`, feedback.componentId)}
             className="feedback-row"
           >
             <div className="fb-top">
@@ -2207,7 +2207,7 @@ function FeedbackDetailsContent({
           {originalFeedback && (
             <Link
               className="btn ghost small"
-              to={`/dashboard/feedback/details?id=${originalFeedback.id}`}
+              to={sectionRoute(`/dashboard/feedback/details?id=${originalFeedback.id}`, feedback.componentId)}
             >
               View original feedback
             </Link>
@@ -2290,7 +2290,7 @@ function FeedbackDetailsContent({
             <Link
               key={item.id}
               className="list-row"
-              to={`/dashboard/feedback/details?id=${item.id}`}
+              to={sectionRoute(`/dashboard/feedback/details?id=${item.id}`, feedback.componentId)}
             >
               <span>{item.text}</span>
 

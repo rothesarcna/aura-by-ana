@@ -176,7 +176,7 @@ function FeedbackRecord({ item }) {
       <div className="sx-record-main">
         <Link
           className="sx-record-title"
-          to={`/dashboard/feedback/details?id=${item.id}`}
+          to={sectionRoute(`/dashboard/feedback/details?id=${item.id}`, item.componentId)}
         >
           {item.text || "Feedback record"}
         </Link>
