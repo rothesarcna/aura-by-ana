@@ -677,7 +677,7 @@ const initialTask = () => ({
 function AddTask({ permissions }) {
   const { data, actions } = useProject();
 
-  const { componentId } = useSectionContext();
+  const { componentId, invalid } = useSectionContext();
 
   const newTaskForm = () => ({
     ...initialTask(),
@@ -703,6 +703,8 @@ function AddTask({ permissions }) {
 
   const components = lifecycleContext.components.filter(
     (component) =>
+      (!componentId ||
+        String(component.id) === String(componentId)) &&
       !validateTaskCreation({
         ...lifecycleContext,
         componentId: component.id,
@@ -746,6 +748,21 @@ function AddTask({ permissions }) {
 
   const submit = async (event) => {
     event.preventDefault();
+
+    if (invalid) {
+      return setError(
+        "The selected project section is unavailable."
+      );
+    }
+
+    if (
+      componentId &&
+      String(form.componentId) !== String(componentId)
+    ) {
+      return setError(
+        "This task must belong to the selected section."
+      );
+    }
 
     if (!form.title.trim()) {
       return setError(
@@ -810,7 +827,11 @@ function AddTask({ permissions }) {
     >
       {components.length === 0 ? (
         <Empty
-          text="No eligible sections. Create a section that is not approved."
+          text={
+            componentId
+              ? "Tasks cannot be added to this section in its current status."
+              : "No eligible sections. Create a section that is not approved."
+          }
         />
       ) : (
         <form
@@ -858,7 +879,7 @@ function AddTask({ permissions }) {
             <select
               value={form.componentId}
               onChange={set("componentId")}
-              disabled={busy}
+              disabled={busy || Boolean(componentId) || invalid}
               required
             >
               <option value="">
@@ -968,7 +989,7 @@ function AddTask({ permissions }) {
 
           <button
             className="btn"
-            type="submit" disabled={busy || !selectedComponent}
+            type="submit" disabled={busy || invalid || !selectedComponent}
           >
             {busy ? "Adding..." : "Add task"}
           </button>

@@ -145,7 +145,7 @@ export default function SectionPage() {
   const sectionContext = useSectionContext();
 
   const contextualView =
-    (sid === "feedback" && vid !== "details") ||
+    sid === "feedback" ||
     (sid === "team" && vid === "tasks") ||
     sid === "files" ||
     (sid === "history" && vid === "timeline");

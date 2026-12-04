@@ -1,4 +1,4 @@
-import { filterSectionRecords } from "../../utils/sectionNavigation";
+import { filterSectionRecords, sectionRoute } from "../../utils/sectionNavigation";
 import { useSectionContext } from "../../components/common/SectionContextBar";
 
 import { useState } from "react";
@@ -73,14 +73,18 @@ function ClarificationForm({ onCancel }) {
       data.members || []
     );
 
+  const { componentId, invalid } = useSectionContext();
+
   const components = (
     data.components || []
-  ).filter((item) => !item.archived);
+  ).filter(
+    (item) =>
+      !item.archived &&
+      (!componentId || sameId(item.id, componentId))
+  );
 
   const history =
     data.feedbackHistory || [];
-
-  const { componentId } = useSectionContext();
 
   const [form, setForm] = useState({
     componentId,
@@ -112,6 +116,23 @@ function ClarificationForm({ onCancel }) {
     event.preventDefault();
 
     if (saving) return;
+
+    if (invalid) {
+      setError(
+        "The selected project section is unavailable."
+      );
+      return;
+    }
+
+    if (
+      componentId &&
+      !sameId(form.componentId, componentId)
+    ) {
+      setError(
+        "This clarification must belong to the selected section."
+      );
+      return;
+    }
 
     if (!permissions.canModifyWork) {
       setError(
@@ -169,7 +190,10 @@ function ClarificationForm({ onCancel }) {
 
       if (result.id) {
         navigate(
-          `/dashboard/feedback/details?id=${result.id}`
+          sectionRoute(
+            `/dashboard/feedback/details?id=${result.id}`,
+            componentId
+          )
         );
       } else {
         onCancel();
@@ -219,7 +243,7 @@ function ClarificationForm({ onCancel }) {
           <select
             value={form.componentId}
             required
-            disabled={saving}
+            disabled={saving || Boolean(componentId) || invalid}
             onChange={(event) =>
               setForm((previous) => ({
                 ...previous,
