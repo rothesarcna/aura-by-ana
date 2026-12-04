@@ -549,7 +549,7 @@ describe("server-backed dashboard", () => {
     const { projectApi } = await import("../services/projectApi");
 
     // Create the initial submission through the API.
-    await projectApi.addSubmission(
+    const initialSubmission = await projectApi.addSubmission(
       projectId,
       component.id,
       {
@@ -565,7 +565,9 @@ describe("server-backed dashboard", () => {
       projectId,
       component.id,
       "For Revision",
-      "Fix the login bug before resubmitting."
+      "Fix the login bug before resubmitting.",
+      initialSubmission.id,
+      "External Academic Adviser"
     );
 
     expect(component.status).toBe("For Revision");

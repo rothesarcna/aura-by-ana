@@ -635,7 +635,9 @@ describe("project components", () => {
         TEST_PROJECT_ID,
         component.id,
         "Approved",
-        "Test approval"
+        "Test approval",
+        submission.id,
+        "External Academic Adviser"
       )
     ).rejects.toThrow();
 
@@ -756,7 +758,10 @@ describe("project components", () => {
     const result = await projectApi.setComponentStatus(
       TEST_PROJECT_ID,
       component.id,
-      "Approved"
+      "Approved",
+      "External adviser confirmed all revisions.",
+      latest.id,
+      latest.reviewerName || "External Academic Adviser"
     );
 
     expect(result.progress).toBe(100);

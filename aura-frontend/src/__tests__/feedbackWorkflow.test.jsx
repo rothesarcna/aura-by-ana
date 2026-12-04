@@ -656,8 +656,10 @@ describe("submission-generated feedback integration", () => {
     return records[0];
   }
 
+  let currentSubmissionId;
+
   async function submitSection() {
-    return projectApi.addSubmission(
+    const submission = await projectApi.addSubmission(
       pid,
       section.id,
       {
@@ -668,17 +670,25 @@ describe("submission-generated feedback integration", () => {
           "Academic submission for review.",
       }
     );
+
+    currentSubmissionId = submission.id;
+
+    return submission;
   }
 
   async function reviewSection(
     status,
     note = reviewNote
   ) {
+    expect(currentSubmissionId).toBeTruthy();
+
     return projectApi.setComponentStatus(
       pid,
       section.id,
       status,
-      note
+      note,
+      currentSubmissionId,
+      "External Academic Adviser"
     );
   }
 

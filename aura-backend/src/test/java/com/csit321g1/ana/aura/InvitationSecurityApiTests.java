@@ -304,12 +304,14 @@ class InvitationSecurityApiTests {
     // SUBMISSION HELPERS
     // ==========================================
 
+    private Long currentSubmissionId;
+
     private MvcResult submit(
             Account account,
             int expected
     ) throws Exception {
 
-        return request(
+        MvcResult result = request(
                 post(submissionsPath()),
                 account,
                 """
@@ -320,6 +322,12 @@ class InvitationSecurityApiTests {
                 """,
                 expected
         );
+
+        if (expected == 201) {
+            currentSubmissionId = readId(result);
+        }
+
+        return result;
     }
 
     private MvcResult review(
@@ -329,15 +337,21 @@ class InvitationSecurityApiTests {
             int expected
     ) throws Exception {
 
+        Long submissionId = currentSubmissionId == null
+                ? 1L
+                : currentSubmissionId;
+
         return request(
                 patch(componentPath() + "/status"),
                 account,
                 """
                 {
                     "status": "%s",
-                    "note": "%s"
+                    "note": "%s",
+                    "expectedSubmissionId": %d,
+                    "reviewerName": "External Academic Adviser"
                 }
-                """.formatted(status, note),
+                """.formatted(status, note, submissionId),
                 expected
         );
     }

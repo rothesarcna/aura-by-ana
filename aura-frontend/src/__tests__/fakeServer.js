@@ -1742,13 +1742,12 @@ export function installFakeServer({
             fail(400, "A review status is required.");
           }
 
-          if (before === after) {
-            return ok(componentDto(component));
-          }
-
           if (
-            after === "Submitted" ||
-            after === "Resubmitted"
+            before !== after &&
+            (
+              after === "Submitted" ||
+              after === "Resubmitted"
+            )
           ) {
             fail(400, "Use the formal submission form.");
           }
@@ -1761,7 +1760,10 @@ export function installFakeServer({
                 ? ["For Revision", "Approved"]
                 : [];
 
-          if (!allowed.includes(after)) {
+          if (
+            before !== after &&
+            !allowed.includes(after)
+          ) {
             fail(400, "Invalid review transition.");
           }
 
@@ -1794,12 +1796,7 @@ export function installFakeServer({
             fail(403, "You are not authorized to review submissions.");
           }
 
-          if (
-            after === "Approved" &&
-            componentStats(component).openTaskCount > 0
-          ) {
-            fail(400, "Complete all unfinished tasks before approval.");
-          }
+
 
           const latest = s.submissions
             .filter(
@@ -1809,11 +1806,73 @@ export function installFakeServer({
             )
             .sort((a, b) => b.version - a.version)[0];
 
-          if (!latest || latest.status !== before) {
+          if (!latest) {
+            fail(400, "No submission record exists.");
+          }
+
+          const expectedSubmissionId =
+            body.expectedSubmissionId;
+
+          if (
+            !["string", "number"].includes(
+              typeof expectedSubmissionId
+            ) ||
+            !/^[1-9]\d*$/.test(
+              String(expectedSubmissionId)
+            ) ||
+            !Number.isSafeInteger(
+              Number(expectedSubmissionId)
+            )
+          ) {
+            fail(400, "Invalid expected submission ID.");
+          }
+
+          if (
+            !sameId(expectedSubmissionId, latest.id)
+          ) {
+            fail(
+              400,
+              "This submission is no longer current. Refresh the workspace and review the latest submission before recording a decision."
+            );
+          }
+
+          if (latest.status !== before) {
             fail(400, "Submission history requires reconciliation.");
           }
 
+
+
           const note = String(body.note || "").trim();
+
+          const requestedReviewerName = String(
+            body.reviewerName || ""
+          ).trim();
+
+          if (
+            body.reviewerName != null &&
+            String(body.reviewerName).length > 150
+          ) {
+            fail(400, "Reviewer name cannot exceed 150 characters.");
+          }
+
+          if (
+            reviewSource === "EXTERNAL_ADVISER" &&
+            !requestedReviewerName
+          ) {
+            fail(400, "Enter the external adviser name.");
+          }
+
+          const reviewerName =
+            reviewSource === "REGISTERED_ADVISER"
+              ? user.fullName
+              : requestedReviewerName;
+
+          if (
+            reviewerName != null &&
+            reviewerName.length > 150
+          ) {
+            fail(400, "Reviewer name cannot exceed 150 characters.");
+          }
 
           if (
             !note &&
@@ -1829,14 +1888,31 @@ export function installFakeServer({
             fail(400, "Review notes exceed 1000 characters.");
           }
 
+          if (
+            !["Under Review", "For Revision", "Approved"]
+              .includes(after)
+          ) {
+            fail(400, "Select a valid review decision.");
+          }
+
+          // Repeated valid decisions must not
+          // duplicate feedback or history.
+          if (before === after) {
+            return ok(componentDto(component));
+          }
+
+          if (
+            after === "Approved" &&
+            componentStats(component).openTaskCount > 0
+          ) {
+            fail(400, "Complete all unfinished tasks before approval.");
+          }
+
           Object.assign(latest, {
             status: after,
             reviewedById: user.id,
             reviewedBy: user.fullName,
-            reviewerName:
-              reviewSource === "REGISTERED_ADVISER"
-                ? user.fullName
-                : null,
+            reviewerName,
             reviewSource,
             reviewNotes: note,
             reviewedAt: now(),
@@ -1865,11 +1941,7 @@ export function installFakeServer({
 
                 text: note,
 
-                givenBy:
-                  reviewSource === "REGISTERED_ADVISER"
-                    ? user.fullName
-                    : String(project.adviser || "").trim() ||
-                      "External adviser",
+                givenBy: reviewerName,
 
                 receivedOn: today(),
 
@@ -1906,10 +1978,21 @@ export function installFakeServer({
             }
           }
 
+          const reviewAttribution =
+            reviewSource === "REGISTERED_ADVISER"
+              ? `Registered adviser decision by ${user.fullName}`
+              : `External adviser decision recorded by ${user.fullName}${
+                  reviewerName
+                    ? `. External reviewer: ${reviewerName}`
+                    : ""
+                }`;
+
           log(
             pid,
             "Status Change",
-            `"${component.name}" changed from ${before} to ${component.status}`,
+            `"${component.name}" changed from ${before} to ${component.status} (submission version ${latest.version}). ${reviewAttribution}${
+              note ? `. Note: ${note}` : ""
+            }`,
             {
               componentId: component.id,
               oldValue: before,

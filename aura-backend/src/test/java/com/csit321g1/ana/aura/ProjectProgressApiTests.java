@@ -50,6 +50,9 @@ class ProjectProgressApiTests {
     private long projectId;
     private int taskSequence;
 
+    private final java.util.Map<Long, Long> submissionIds =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
     private static final String PASSWORD =
             "ProgressTest123!";
 
@@ -67,6 +70,7 @@ class ProjectProgressApiTests {
 
         session = null;
         taskSequence = 0;
+        submissionIds.clear();
 
         String suffix =
                 UUID.randomUUID().toString();
@@ -349,9 +353,14 @@ class ProjectProgressApiTests {
                 """
                 {
                     "status": "%s",
-                    "note": "External adviser decision recorded for integration testing."
+                    "note": "External adviser decision recorded for integration testing.",
+                    "expectedSubmissionId": %d,
+                    "reviewerName": "External Academic Adviser"
                 }
-                """.formatted(componentStatus),
+                """.formatted(
+                        componentStatus,
+                        submissionIds.getOrDefault(componentId, 1L)
+                ),
                 expectedStatus
         );
     }
@@ -461,7 +470,7 @@ class ProjectProgressApiTests {
             int expectedStatus
     ) throws Exception {
 
-        return request(
+        String response = request(
                 post(
                         componentPath(componentId)
                                 + "/submissions"
@@ -474,6 +483,15 @@ class ProjectProgressApiTests {
                 """,
                 expectedStatus
         );
+
+        if (expectedStatus == 201) {
+            submissionIds.put(
+                    componentId,
+                    readId(response)
+            );
+        }
+
+        return response;
     }
 
     private void forceLegacyProgress(
@@ -1500,6 +1518,11 @@ class ProjectProgressApiTests {
             String reviewStatus
     ) throws Exception {
 
+        assertNotNull(
+                submissionIds.get(componentId),
+                "Concurrent review requires a captured submission ID."
+        );
+
         return performConcurrentRequest(
                 patch(
                         componentPath(componentId)
@@ -1508,9 +1531,14 @@ class ProjectProgressApiTests {
                 """
                 {
                     "status": "%s",
-                    "note": "External adviser review for concurrency testing."
+                    "note": "External adviser review for concurrency testing.",
+                    "expectedSubmissionId": %d,
+                    "reviewerName": "External Academic Adviser"
                 }
-                """.formatted(reviewStatus)
+                """.formatted(
+                        reviewStatus,
+                        submissionIds.get(componentId)
+                )
         );
     }
 

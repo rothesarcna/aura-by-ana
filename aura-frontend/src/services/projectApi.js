@@ -796,7 +796,9 @@ export const projectApi = {
     projectId,
     id,
     status,
-    note
+    note,
+    expectedSubmissionId = null,
+    reviewerName = null
   ) =>
     data(
       api.patch(
@@ -804,6 +806,8 @@ export const projectApi = {
         {
           status,
           note,
+          expectedSubmissionId,
+          reviewerName,
         }
       )
     ).then(mapComponent),

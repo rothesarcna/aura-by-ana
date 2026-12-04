@@ -271,9 +271,11 @@ public class FeedbackService {
                     submission.getReviewerName()
             );
 
-            if (givenBy == null) {
-                givenBy = Text.clean(
-                        ctx.project().getAdviser()
+            if (givenBy == null || givenBy.isBlank()) {
+
+                throw new BadRequestException(
+                        "External review feedback requires "
+                        + "a recorded reviewer name."
                 );
             }
 

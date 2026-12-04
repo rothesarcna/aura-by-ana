@@ -714,7 +714,13 @@ export function RemoteProjectProvider({ children }) {
     requestApproval: (id, reference = "", notes = "") =>
       actions.submitWork(id, { reference, notes }),
 
-    setApproval: (id, approval, note = "") => {
+    setApproval: (
+      id,
+      approval,
+      note = "",
+      expectedSubmissionId = null,
+      reviewerName = null
+    ) => {
       const projectId = sid();
 
       const component = findById(
@@ -748,6 +754,8 @@ export function RemoteProjectProvider({ children }) {
         permissions,
         status,
         note,
+        expectedSubmissionId,
+        reviewerName,
       });
 
       if (validation) {
@@ -760,7 +768,11 @@ export function RemoteProjectProvider({ children }) {
             projectId,
             id,
             status,
-            String(note || "").trim()
+            String(note || "").trim(),
+            expectedSubmissionId,
+            permissions.canRecordExternalReview
+              ? String(reviewerName || "").trim() || null
+              : null
           ),
         { projectId }
       );

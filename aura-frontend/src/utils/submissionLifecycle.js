@@ -135,6 +135,8 @@ export function validateReview({
   permissions,
   status,
   note = "",
+  expectedSubmissionId,
+  reviewerName,
 }) {
   if (!component || component.archived) {
     return "An active project section is required.";
@@ -162,6 +164,32 @@ export function validateReview({
     return "Submit the section before recording a review.";
   }
 
+  if (
+    expectedSubmissionId === undefined ||
+    expectedSubmissionId === null ||
+    expectedSubmissionId === ""
+  ) {
+    return "Select the submission being reviewed.";
+  }
+
+  if (
+    !["string", "number"].includes(
+      typeof expectedSubmissionId
+    ) ||
+    !/^[1-9]\d*$/.test(
+      String(expectedSubmissionId)
+    ) ||
+    !Number.isSafeInteger(
+      Number(expectedSubmissionId)
+    )
+  ) {
+    return "Invalid expected submission ID.";
+  }
+
+  if (!sameId(expectedSubmissionId, latest.id)) {
+    return "The submission has changed. Reset the review draft and inspect the latest submission.";
+  }
+
   if (latest.status !== component.status) {
     return "The submission and section statuses are inconsistent.";
   }
@@ -171,6 +199,20 @@ export function validateReview({
     getOpenTaskCount(component, tasks) > 0
   ) {
     return "Complete all remaining tasks before approval.";
+  }
+
+  if (permissions.canRecordExternalReview) {
+    const cleanReviewerName = String(
+      reviewerName || ""
+    ).trim();
+
+    if (!cleanReviewerName) {
+      return "Enter the external adviser name.";
+    }
+
+    if (cleanReviewerName.length > 150) {
+      return "Reviewer name cannot exceed 150 characters.";
+    }
   }
 
   const cleanNote = String(note || "").trim();

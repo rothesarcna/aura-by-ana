@@ -304,12 +304,14 @@ class SubmissionLifecycleApiTests {
     // SUBMISSION HELPERS
     // ==========================================
 
+    private Long currentSubmissionId;
+
     private MvcResult submit(
             Account account,
             int expected
     ) throws Exception {
 
-        return request(
+        MvcResult result = request(
                 post(submissionsPath()),
                 account,
                 """
@@ -320,6 +322,12 @@ class SubmissionLifecycleApiTests {
                 """,
                 expected
         );
+
+        if (expected == 201) {
+            currentSubmissionId = readId(result);
+        }
+
+        return result;
     }
 
     private MvcResult review(
@@ -329,15 +337,21 @@ class SubmissionLifecycleApiTests {
             int expected
     ) throws Exception {
 
+        Long submissionId = currentSubmissionId == null
+                ? 1L
+                : currentSubmissionId;
+
         return request(
                 patch(componentPath() + "/status"),
                 account,
                 """
                 {
                     "status": "%s",
-                    "note": "%s"
+                    "note": "%s",
+                    "expectedSubmissionId": %d,
+                    "reviewerName": "External Academic Adviser"
                 }
-                """.formatted(status, note),
+                """.formatted(status, note, submissionId),
                 expected
         );
     }
@@ -1644,6 +1658,540 @@ class SubmissionLifecycleApiTests {
                     jsonPath("$[0].text")
                         .value("Provide additional supporting evidence.")
                 );
+    }
+
+
+    // ==========================================
+    // STRICT SUBMISSION REVIEW SECURITY
+    // ==========================================
+
+    private MvcResult strictReview(
+            Account account,
+            String decision,
+            Long submissionId,
+            String reviewerName,
+            int expected
+    ) throws Exception {
+
+        String reviewerJson = reviewerName == null
+                ? "null"
+                : "\"" + reviewerName + "\"";
+
+        return request(
+                patch(componentPath() + "/status"),
+                account,
+                """
+                {
+                    "status": "%s",
+                    "note": "Review security integration test.",
+                    "expectedSubmissionId": %s,
+                    "reviewerName": %s
+                }
+                """.formatted(
+                    decision,
+                    submissionId,
+                    reviewerJson
+                ),
+                expected
+        );
+    }
+
+    private void assertUnchangedInitialReview()
+            throws Exception {
+
+        assertSectionStatus("Submitted");
+        assertSubmissionCount(1);
+        assertReviewFeedbackCount(0);
+
+        mvc.perform(
+                    get(projectPath() + "/submissions")
+                        .session(owner.session())
+                )
+                .andExpect(status().isOk())
+                .andExpect(
+                    jsonPath("$[0].status")
+                        .value("Submitted")
+                )
+                .andExpect(
+                    jsonPath("$[0].reviewedAt").isEmpty()
+                );
+    }
+
+    @Test
+    void sr01MissingSubmissionIdIsRejected()
+            throws Exception {
+
+        submit(owner, 201);
+
+        request(
+                patch(componentPath() + "/status"),
+                owner,
+                """
+                {
+                    "status": "For Revision",
+                    "note": "Missing submission identity.",
+                    "reviewerName": "External Adviser"
+                }
+                """,
+                400
+        );
+
+        assertUnchangedInitialReview();
+    }
+
+    @Test
+    void sr02NullSubmissionIdIsRejected()
+            throws Exception {
+
+        submit(owner, 201);
+
+        strictReview(
+                owner,
+                "For Revision",
+                null,
+                "External Adviser",
+                400
+        );
+
+        assertUnchangedInitialReview();
+    }
+
+    @Test
+    void sr03NonPositiveSubmissionIdsAreRejected()
+            throws Exception {
+
+        submit(owner, 201);
+
+        for (long invalidId : new long[]{0L, -1L}) {
+
+            strictReview(
+                    owner,
+                    "For Revision",
+                    invalidId,
+                    "External Adviser",
+                    400
+            );
+
+            assertUnchangedInitialReview();
+        }
+    }
+
+    @Test
+    void sr04NonexistentSubmissionIdIsRejected()
+            throws Exception {
+
+        submit(owner, 201);
+
+        strictReview(
+                owner,
+                "For Revision",
+                Long.MAX_VALUE,
+                "External Adviser",
+                400
+        );
+
+        assertUnchangedInitialReview();
+    }
+
+    @Test
+    void sr05SubmissionFromAnotherSectionIsRejected()
+            throws Exception {
+
+        submit(owner, 201);
+
+        Long otherComponentId =
+                createComponent(owner, projectId);
+
+        Long otherSubmissionId = readId(request(
+                post(projectPath()
+                    + "/components/"
+                    + otherComponentId
+                    + "/submissions"),
+                owner,
+                """
+                {
+                    "reference": "https://example.com/other-section",
+                    "notes": "Separate section submission."
+                }
+                """,
+                201
+        ));
+
+        strictReview(
+                owner,
+                "For Revision",
+                otherSubmissionId,
+                "External Adviser",
+                400
+        );
+
+        assertSectionStatus("Submitted");
+        assertSubmissionCount(2);
+        assertReviewFeedbackCount(0);
+    }
+
+    @Test
+    void sr06OutdatedSubmissionIdIsRejected()
+            throws Exception {
+
+        Long firstId = readId(submit(owner, 201));
+
+        strictReview(
+                owner,
+                "For Revision",
+                firstId,
+                "External Adviser",
+                200
+        );
+
+        Long latestId = readId(submit(owner, 201));
+
+        assertNotEquals(firstId, latestId);
+
+        strictReview(
+                owner,
+                "Approved",
+                firstId,
+                "External Adviser",
+                400
+        );
+
+        assertSectionStatus("Resubmitted");
+        assertSubmissionCount(2);
+        assertReviewFeedbackCount(1);
+
+        strictReview(
+                owner,
+                "Approved",
+                latestId,
+                "External Adviser",
+                200
+        );
+
+        assertSectionStatus("Approved");
+    }
+
+    @Test
+    void sr07MissingExternalReviewerIsRejected()
+            throws Exception {
+
+        Long id = readId(submit(owner, 201));
+
+        request(
+                patch(componentPath() + "/status"),
+                owner,
+                """
+                {
+                    "status": "For Revision",
+                    "note": "Missing reviewer identity.",
+                    "expectedSubmissionId": %d
+                }
+                """.formatted(id),
+                400
+        );
+
+        assertUnchangedInitialReview();
+    }
+
+    @Test
+    void sr08NullAndBlankExternalReviewersAreRejected()
+            throws Exception {
+
+        Long id = readId(submit(owner, 201));
+
+        for (String name : new String[]{null, "", "   "}) {
+
+            strictReview(
+                    owner,
+                    "For Revision",
+                    id,
+                    name,
+                    400
+            );
+
+            assertUnchangedInitialReview();
+        }
+    }
+
+    @Test
+    void sr09OversizedExternalReviewerIsRejected()
+            throws Exception {
+
+        Long id = readId(submit(owner, 201));
+
+        strictReview(
+                owner,
+                "For Revision",
+                id,
+                "A".repeat(151),
+                400
+        );
+
+        assertUnchangedInitialReview();
+    }
+
+    @Test
+    void sr10MaximumReviewerLengthIsAccepted()
+            throws Exception {
+
+        Long id = readId(submit(owner, 201));
+
+        strictReview(
+                owner,
+                "Approved",
+                id,
+                "A".repeat(150),
+                200
+        );
+
+        assertSectionStatus("Approved");
+    }
+
+    @Test
+    void sr11ExternalReviewerAttributionIsPreserved()
+            throws Exception {
+
+        Long id = readId(submit(owner, 201));
+
+        strictReview(
+                owner,
+                "For Revision",
+                id,
+                "  Dr. External Reviewer  ",
+                200
+        );
+
+        mvc.perform(
+                    get(projectPath() + "/submissions")
+                        .session(owner.session())
+                )
+                .andExpect(status().isOk())
+                .andExpect(
+                    jsonPath("$[0].reviewerName")
+                        .value("Dr. External Reviewer")
+                )
+                .andExpect(
+                    jsonPath("$[0].reviewedById")
+                        .value(owner.id().intValue())
+                )
+                .andExpect(
+                    jsonPath("$[0].reviewSource")
+                        .value("EXTERNAL_ADVISER")
+                );
+
+        mvc.perform(
+                    get(projectPath() + "/feedback")
+                        .session(owner.session())
+                )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(
+                    jsonPath("$[0].givenBy")
+                        .value("Dr. External Reviewer")
+                )
+                .andExpect(
+                    jsonPath("$[0].sourceSubmissionId")
+                        .value(id.intValue())
+                );
+    }
+
+    @Test
+    void sr12RegisteredAdviserCannotSpoofIdentity()
+            throws Exception {
+
+        Account adviser = register(
+                "Actual Academic Adviser",
+                true
+        );
+
+        inviteAndAcceptInstructor(adviser);
+
+        Long id = readId(submit(owner, 201));
+
+        strictReview(
+                adviser,
+                "For Revision",
+                id,
+                "Spoofed Reviewer",
+                200
+        );
+
+        mvc.perform(
+                    get(projectPath() + "/submissions")
+                        .session(owner.session())
+                )
+                .andExpect(status().isOk())
+                .andExpect(
+                    jsonPath("$[0].reviewerName")
+                        .value("Actual Academic Adviser")
+                )
+                .andExpect(
+                    jsonPath("$[0].reviewedById")
+                        .value(adviser.id().intValue())
+                )
+                .andExpect(
+                    jsonPath("$[0].reviewSource")
+                        .value("REGISTERED_ADVISER")
+                );
+
+        mvc.perform(
+                    get(projectPath() + "/feedback")
+                        .session(owner.session())
+                )
+                .andExpect(status().isOk())
+                .andExpect(
+                    jsonPath("$[0].givenBy")
+                        .value("Actual Academic Adviser")
+                );
+    }
+
+    @Test
+    void sr13UnauthorizedRepeatedDecisionIsRejected()
+            throws Exception {
+
+        Account adviser = register(
+                "Registered Security Adviser",
+                true
+        );
+
+        inviteAndAcceptInstructor(adviser);
+
+        Long id = readId(submit(owner, 201));
+
+        strictReview(
+                adviser,
+                "For Revision",
+                id,
+                null,
+                200
+        );
+
+        strictReview(
+                owner,
+                "For Revision",
+                id,
+                "Unauthorized Reviewer",
+                403
+        );
+
+        assertSectionStatus("For Revision");
+        assertReviewFeedbackCount(1);
+    }
+
+    @Test
+    void sr14RepeatedDecisionWithOldVersionIsRejected()
+            throws Exception {
+
+        Long firstId = readId(submit(owner, 201));
+
+        strictReview(
+                owner,
+                "For Revision",
+                firstId,
+                "External Adviser",
+                200
+        );
+
+        Long latestId = readId(submit(owner, 201));
+
+        strictReview(
+                owner,
+                "For Revision",
+                latestId,
+                "External Adviser",
+                200
+        );
+
+        strictReview(
+                owner,
+                "For Revision",
+                firstId,
+                "External Adviser",
+                400
+        );
+
+        assertSectionStatus("For Revision");
+        assertSubmissionCount(2);
+        assertReviewFeedbackCount(2);
+    }
+
+    @Test
+    void sr15RepeatedValidReviewDoesNotDuplicateFeedback()
+            throws Exception {
+
+        Long id = readId(submit(owner, 201));
+
+        strictReview(
+                owner,
+                "For Revision",
+                id,
+                "Original Reviewer",
+                200
+        );
+
+        Long feedbackId = getGeneratedFeedbackId();
+
+        String before = request(
+                get(projectPath() + "/submissions"),
+                owner,
+                null,
+                200
+        ).getResponse().getContentAsString();
+
+        strictReview(
+                owner,
+                "For Revision",
+                id,
+                "Different Reviewer",
+                200
+        );
+
+        String after = request(
+                get(projectPath() + "/submissions"),
+                owner,
+                null,
+                200
+        ).getResponse().getContentAsString();
+
+        org.junit.jupiter.api.Assertions.assertEquals(
+                before,
+                after
+        );
+
+        org.junit.jupiter.api.Assertions.assertEquals(
+                feedbackId,
+                getGeneratedFeedbackId()
+        );
+
+        assertReviewFeedbackCount(1);
+        assertSubmissionCount(1);
+    }
+
+    @Test
+    void sr16RepeatedReviewStillRequiresReviewerName()
+            throws Exception {
+
+        Long id = readId(submit(owner, 201));
+
+        strictReview(
+                owner,
+                "For Revision",
+                id,
+                "External Adviser",
+                200
+        );
+
+        strictReview(
+                owner,
+                "For Revision",
+                id,
+                null,
+                400
+        );
+
+        assertSectionStatus("For Revision");
+        assertSubmissionCount(1);
+        assertReviewFeedbackCount(1);
     }
 
 }

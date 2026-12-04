@@ -423,11 +423,7 @@ public class ComponentService {
         ProjectSnapshot snap =
                 snapshots.load(ctx.project());
 
-        // Repeated status requests are idempotent.
-        if (before == after) {
 
-            return snap.toComponent(c);
-        }
 
         // ======================================
         // VERIFY REVIEW AUTHORITY
@@ -448,14 +444,7 @@ public class ComponentService {
                         projectHasAdviser
                 );
 
-        // ======================================
-        // VERIFY TASK COMPLETION
-        // ======================================
 
-        SubmissionLifecycle.requireCompletedTasks(
-                after,
-                sectionLocks.countUnfinishedTasks(c)
-        );
 
         // ======================================
         // REQUIRE ACTUAL SUBMISSION RECORD
@@ -482,6 +471,34 @@ public class ComponentService {
                 LockModeType.PESSIMISTIC_WRITE
         );
 
+        // ======================================
+        // VERIFY EXPECTED SUBMISSION ID
+        // ======================================
+
+        Long expectedSubmissionId =
+                req.expectedSubmissionId();
+
+        if (expectedSubmissionId == null
+                || expectedSubmissionId <= 0) {
+
+            throw new BadRequestException(
+                    "A valid expected submission ID is required."
+            );
+        }
+
+        if (!Objects.equals(
+                expectedSubmissionId,
+                latest.getId()
+        )) {
+
+            throw new BadRequestException(
+                    "This submission is no longer current. "
+                    + "Refresh the workspace and review "
+                    + "the latest submission before "
+                    + "recording a decision."
+            );
+        }
+
         if (latest.getStatus() != before) {
 
             throw new BadRequestException(
@@ -491,6 +508,8 @@ public class ComponentService {
                     + "before recording another decision."
             );
         }
+
+
 
         // ======================================
         // VALIDATE REVIEW NOTES
@@ -509,6 +528,42 @@ public class ComponentService {
         boolean externalReview =
                 SubmissionLifecycle.EXTERNAL_ADVISER
                         .equals(reviewSource);
+
+        // ======================================
+        // VALIDATE REVIEWER IDENTITY
+        // ======================================
+
+        String reviewerName;
+
+        if (externalReview) {
+
+            reviewerName = Text.clean(
+                    req.reviewerName()
+            );
+
+            if (reviewerName == null
+                    || reviewerName.isBlank()) {
+
+                throw new BadRequestException(
+                        "Enter the external adviser name."
+                );
+            }
+
+            if (reviewerName.length() > 150) {
+
+                throw new BadRequestException(
+                        "Reviewer name cannot exceed "
+                        + "150 characters."
+                );
+            }
+
+        } else {
+
+            // Registered adviser identity is always
+            // obtained from the authenticated account.
+            // Client-provided names cannot override it.
+            reviewerName = ctx.user().getFullName();
+        }
 
         // External decisions must be documented.
         if (externalReview
@@ -529,6 +584,27 @@ public class ComponentService {
             );
         }
 
+        if (after != WorkStatus.UNDER_REVIEW
+                && after != WorkStatus.FOR_REVISION
+                && after != WorkStatus.APPROVED) {
+
+            throw new BadRequestException(
+                    "Select a valid review decision."
+            );
+        }
+
+        // Valid repeated decisions do not mutate
+        // submissions, feedback or workflow history.
+        if (before == after) {
+
+            return snap.toComponent(c);
+        }
+
+        SubmissionLifecycle.requireCompletedTasks(
+                after,
+                sectionLocks.countUnfinishedTasks(c)
+        );
+
         // ======================================
         // PERSIST SUBMISSION REVIEW
         // ======================================
@@ -541,11 +617,7 @@ public class ComponentService {
 
         latest.setReviewSource(reviewSource);
 
-        latest.setReviewerName(
-                externalReview
-                        ? null
-                        : ctx.user().getFullName()
-        );
+        latest.setReviewerName(reviewerName);
 
         latest.setReviewNotes(note);
 
@@ -589,6 +661,11 @@ public class ComponentService {
                         ? "External adviser decision recorded by "
                         : "Registered adviser decision by ";
 
+        String reviewerAttribution =
+                externalReview
+                        ? ". External reviewer: " + reviewerName
+                        : "";
+
         history.entry(
                 ctx.project(),
                 ctx.user(),
@@ -604,6 +681,7 @@ public class ComponentService {
                         + "). "
                         + sourceLabel
                         + ctx.user().getFullName()
+                        + reviewerAttribution
                         + (
                                 note == null
                                         ? ""
