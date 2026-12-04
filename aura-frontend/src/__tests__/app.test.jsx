@@ -1608,36 +1608,58 @@ describe("layout: header and sidebar", () => {
       name: /My Projects/,
     });
 
-    for (const heading of [
+    const sidebar = screen.getByRole("complementary", {
+      name: "Navigation",
+    });
+
+    const headings = Array.from(
+      sidebar.querySelectorAll(".nav-group")
+    ).map((element) => element.textContent.trim());
+
+    expect(headings).toEqual([
       "Main",
+      "Workspace",
       "Project Management",
-      "Feedback & Revisions",
-      "Project Delivery",
-      "Settings",
-    ]) {
-      expect(
-        screen.getAllByText(heading, {
-          selector: ".nav-group",
-        }).length
-      ).toBe(1);
+    ]);
+
+    const expectedLinks = [
+      ["Overview", "/dashboard/overview"],
+      ["Project Sections", "/dashboard/components/list"],
+      ["Next Actions", "/dashboard/team/tasks"],
+      ["Feedback", "/dashboard/feedback/all"],
+      ["Submissions", null],
+      ["Resources", null],
+      ["Activity & History", null],
+      ["Team Members", "/dashboard/team/members"],
+      ["Project Settings", "/dashboard/project-settings"],
+    ];
+
+    for (const [name, path] of expectedLinks) {
+      const link = within(sidebar).getByRole("link", {
+        name: new RegExp(`^${name}(?:\\s*\\d+)?$`, "i"),
+      });
+
+      expect(link).toBeInTheDocument();
+
+      if (path) {
+        expect(link).toHaveAttribute("href", path);
+      }
     }
 
-    for (const link of [
-      "Project Sections",
-      "Files & Links",
-      "Team Members",
+    for (const obsoleteLabel of [
       "Feedback Journal",
-      "Revision History",
       "Clarification Tracker",
-      "Next Actions",
-      "Submissions",
-      "Project Settings",
+      "Revision History",
+      "Files & Links",
+      "Submission Reviews",
+      "Revision Tasks",
     ]) {
       expect(
-        screen.getByRole("link", {
-          name: new RegExp(link),
+        within(sidebar).queryByRole("link", {
+          name: obsoleteLabel,
+          exact: true,
         })
-      ).toBeInTheDocument();
+      ).not.toBeInTheDocument();
     }
 
     expect(
@@ -1645,11 +1667,10 @@ describe("layout: header and sidebar", () => {
     ).toBeInTheDocument();
 
     expect(
-      screen.getByText(
-        /Progress: \d+%/
-      )
+      screen.getByText(/Progress: \d+%/)
     ).toBeInTheDocument();
   });
+
 
   it("every sidebar link points to a page that renders", async () => {
     const {
