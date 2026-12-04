@@ -57,10 +57,11 @@ export function AuthProvider({ children }) {
     };
   }, [initialize]);
 
-  async function login(identifier, password) {
+  async function login(identifier, password, role) {
     const authenticatedUser = await loginStudent(
       identifier,
-      password
+      password,
+      role
     );
 
     setUser(authenticatedUser);

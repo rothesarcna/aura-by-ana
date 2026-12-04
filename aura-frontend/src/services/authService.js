@@ -1,4 +1,3 @@
-
 import {
   api,
   errorMessage,
@@ -34,6 +33,7 @@ export async function registerStudent(userData) {
       course,
       password,
       adviserCode,
+      role = "student",
     } = userData;
 
     const response = await api.post(
@@ -44,11 +44,8 @@ export async function registerStudent(userData) {
         email: email.trim().toLowerCase(),
         course: course.trim(),
         password,
-      },
-      {
-        params: adviserCode
-          ? { adviserCode }
-          : {},
+        role,
+        ...(role === "adviser" ? { adviserCode } : {}),
       }
     );
 
@@ -60,11 +57,12 @@ export async function registerStudent(userData) {
 
 /* ---------- Login ---------- */
 
-export async function loginStudent(identifier, password) {
+export async function loginStudent(identifier, password, role) {
   try {
     const response = await api.post("/auth/login", {
       identifier: identifier.trim(),
       password,
+      ...(role ? { role } : {}),
     });
 
     clearCsrfToken();
@@ -73,7 +71,8 @@ export async function loginStudent(identifier, password) {
   } catch (error) {
     if (error.response?.status === 401) {
       throw new Error(
-        "Invalid email, student ID, or password."
+        error.response?.data?.error ||
+          "Invalid email, ID, or password."
       );
     }
 
@@ -171,9 +170,6 @@ export async function changePassword(current, next) {
   } catch (error) {
     throw new Error(errorMessage(error));
   }
-
-  // Reload the actual database-backed user,
-  // including the password change timestamp.
 
   const updatedUser = await restoreSession();
 

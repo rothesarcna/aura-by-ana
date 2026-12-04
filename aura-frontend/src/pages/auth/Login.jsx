@@ -8,10 +8,12 @@ import auraV2Logo from "../../assets/aura_v2.png";
 import anaLogo from "../../assets/ana.png";
 
 import "./Auth.css";
+import AccountType from "./AccountType";
 
 export default function Login() {
   const navigate = useNavigate();
   const location = useLocation();
+  const [role, setRole] = useState(location.state?.role || "student");
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -30,7 +32,7 @@ export default function Login() {
     setSubmitting(true);
 
     try {
-      await login(identifier, password);
+      await login(identifier, password, role);
 
       navigate("/dashboard", { replace: true });
     } catch (err) {
@@ -151,11 +153,12 @@ const [submitting, setSubmitting] = useState(false);
             )}
             {error && <div className="auth-alert error">{error}</div>}
 
+            <AccountType role={role} onChange={(value) => { setRole(value); setError(""); }} disabled={submitting} />
             <div className="auth-field">
-              <label htmlFor="identifier">Email or Student ID</label>
+              <label htmlFor="identifier">{role === "adviser" ? "Email or Instructor ID" : "Email or Student ID"}</label>
               <input
                 id="identifier"
-                placeholder="Enter your email or student ID"
+                placeholder={role === "adviser" ? "Enter your email or instructor ID" : "Enter your email or student ID"}
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
               />
@@ -181,7 +184,7 @@ const [submitting, setSubmitting] = useState(false);
             </button>
 
             <p className="auth-switch">
-              No account yet? <Link to="/register">Register</Link>
+              No account yet? <Link to="/register" state={{ role }}>Register</Link>
             </p>
           </form>
         </section>

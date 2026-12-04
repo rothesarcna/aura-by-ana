@@ -1,4 +1,3 @@
-
 package com.csit321g1.ana.aura.controller;
 
 import com.csit321g1.ana.aura.model.User;
@@ -46,12 +45,15 @@ public class AuthController {
             String studentId,
             String email,
             String course,
-            String password
+            String password,
+            String role,
+            String adviserCode
     ) {}
 
     public record LoginRequest(
             String identifier,
-            String password
+            String password,
+            String role
     ) {}
 
     public record ProfileRequest(
@@ -91,6 +93,42 @@ public class AuthController {
 
         try {
 
+            String code = payload.adviserCode() != null
+                    ? payload.adviserCode()
+                    : adviserCode;
+
+            String role = payload.role();
+
+            if (role == null) {
+                role = code == null
+                        ? "student"
+                        : "adviser";
+            }
+
+            if (!"student".equals(role)
+                    && !"adviser".equals(role)) {
+
+                throw new IllegalArgumentException(
+                        "Invalid account type."
+                );
+            }
+
+            if ("adviser".equals(role)
+                    && (code == null || code.isBlank())) {
+
+                throw new IllegalArgumentException(
+                        "Instructor registration code is required."
+                );
+            }
+
+            if ("student".equals(role)
+                    && code != null) {
+
+                throw new IllegalArgumentException(
+                        "Student registration cannot include an instructor code."
+                );
+            }
+
             User input = new User();
 
             input.setFullName(payload.fullName());
@@ -101,7 +139,7 @@ public class AuthController {
 
             User savedUser = userService.registerStudent(
                     input,
-                    adviserCode
+                    code
             );
 
             return ResponseEntity.ok(savedUser);
@@ -148,6 +186,17 @@ public class AuthController {
                     payload.identifier(),
                     payload.password()
             );
+
+            if (payload.role() != null
+                    && !payload.role().equals(user.getRole())) {
+
+                return ResponseEntity
+                        .status(HttpStatus.UNAUTHORIZED)
+                        .body(Map.of(
+                                "error",
+                                "Invalid credentials for the selected account type."
+                        ));
+            }
 
             request.getSession(true);
             request.changeSessionId();
