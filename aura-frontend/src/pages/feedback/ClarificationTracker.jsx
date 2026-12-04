@@ -1,3 +1,5 @@
+import { filterSectionRecords } from "../../utils/sectionNavigation";
+import { useSectionContext } from "../../components/common/SectionContextBar";
 
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -78,8 +80,10 @@ function ClarificationForm({ onCancel }) {
   const history =
     data.feedbackHistory || [];
 
+  const { componentId } = useSectionContext();
+
   const [form, setForm] = useState({
-    componentId: "",
+    componentId,
     feedbackId: "",
     text: "",
   });
@@ -532,14 +536,17 @@ function TrackerContent() {
   const components =
     data.components || [];
 
-  const active = (
-    data.feedback || []
+  const { componentId } = useSectionContext();
+
+  const active = filterSectionRecords(
+    data.feedback || [],
+    componentId
   ).filter(
     (item) =>
       item.type === "clarification"
   );
 
-  const historical = history.filter(
+  const historical = filterSectionRecords(history, componentId).filter(
     (item) =>
       item.type === "clarification" &&
       item.status === "Superseded"

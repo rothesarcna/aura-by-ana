@@ -1,3 +1,5 @@
+import { filterSectionRecords } from "../../utils/sectionNavigation";
+import { useSectionContext } from "../../components/common/SectionContextBar";
 import { validateTaskCreation } from "../../utils/feedbackLifecycle";
 
 import { useEffect, useState } from "react";
@@ -675,8 +677,15 @@ const initialTask = () => ({
 function AddTask({ permissions }) {
   const { data, actions } = useProject();
 
+  const { componentId } = useSectionContext();
+
+  const newTaskForm = () => ({
+    ...initialTask(),
+    componentId,
+  });
+
   const [form, setForm] = useState(
-    initialTask
+    newTaskForm
   );
 
   const {
@@ -783,7 +792,7 @@ function AddTask({ permissions }) {
     );
 
     if (ok) {
-      setForm(initialTask());
+      setForm(newTaskForm());
     }
   };
 
@@ -1743,6 +1752,8 @@ export default function Team({ view }) {
     selectedProject?.id ||
     data.project?.id;
 
+  const { componentId } = useSectionContext();
+
   const [filters, setFilters] =
     useState({ ...EMPTY_FILTER });
 
@@ -1822,7 +1833,7 @@ export default function Team({ view }) {
       .trim()
       .toLowerCase();
 
-    const shownTasks = tasks
+    const shownTasks = filterSectionRecords(tasks, componentId)
       .filter(
         (task) =>
           (

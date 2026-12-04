@@ -1,3 +1,4 @@
+import SectionContextBar, { useSectionContext } from "../../components/common/SectionContextBar";
 import { lazy, Suspense } from "react";
 
 import {
@@ -134,12 +135,20 @@ export default function SectionPage() {
     view: vid,
   } = useParams();
 
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
 
   const {
     selectedProject,
     permissions,
   } = useProject();
+
+  const sectionContext = useSectionContext();
+
+  const contextualView =
+    (sid === "feedback" && vid !== "details") ||
+    (sid === "team" && vid === "tasks") ||
+    sid === "files" ||
+    (sid === "history" && vid === "timeline");
 
   const section = findSection(sid);
   const Page = PAGES[sid];
@@ -225,7 +234,10 @@ export default function SectionPage() {
 
   return (
     <Suspense fallback={<PageLoading />}>
-      <div key={pathname}>
+            <div key={`${pathname}-${selectedProject?.id || ""}-${contextualView ? search : ""}`}>
+        {contextualView && <SectionContextBar />}
+
+        {!(contextualView && sectionContext.invalid) && (
         <Page
           view={
             hasViews
@@ -233,6 +245,7 @@ export default function SectionPage() {
               : undefined
           }
         />
+        )}
       </div>
     </Suspense>
   );

@@ -1,3 +1,5 @@
+import { filterSectionRecords, sectionRoute } from "../../utils/sectionNavigation";
+import { useSectionContext } from "../../components/common/SectionContextBar";
 import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useProject } from "../../context/ProjectContext";
@@ -430,7 +432,14 @@ function FileRow({ f }) {
 function AddForm({ kind }) {
   const { data, actions } = useProject();
 
-  const [form, setForm] = useState({ ...EMPTY_FORM });
+    const { componentId } = useSectionContext();
+
+  const newFileForm = () => ({
+    ...EMPTY_FORM,
+    componentId,
+  });
+
+  const [form, setForm] = useState(newFileForm);
   const [file, setFile] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -523,7 +532,7 @@ function AddForm({ kind }) {
         return;
       }
 
-      setForm({ ...EMPTY_FORM });
+      setForm(newFileForm());
       setFile(null);
 
       if (fileInput.current) {
@@ -650,7 +659,12 @@ export default function Files({ view }) {
 
   const [query, setQuery] = useState("");
 
-  const files = data.files || [];
+    const { componentId } = useSectionContext();
+
+  const files = filterSectionRecords(
+    data.files || [],
+    componentId
+  );
   const components = data.components || [];
 
   const filtered = files.filter((file) => {
@@ -729,8 +743,10 @@ export default function Files({ view }) {
       },
     ].filter(
       (group) =>
-        group.key !== "unavailable" ||
-        group.items.length > 0
+        componentId
+          ? String(group.key) === String(componentId)
+          : group.key !== "unavailable" ||
+            group.items.length > 0
     );
 
     return (

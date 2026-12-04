@@ -1,3 +1,5 @@
+import { filterSectionRecords } from "../../utils/sectionNavigation";
+import { useSectionContext } from "../../components/common/SectionContextBar";
 
 import { useState } from "react";
 import { Link } from "react-router-dom";
@@ -283,7 +285,12 @@ function HistoryContent({ view }) {
   const { data, compName, remote } =
     useProject();
 
-  const history = data.history || [];
+    const { componentId } = useSectionContext();
+
+  const history = filterSectionRecords(
+    data.history || [],
+    componentId
+  );
 
   const feedbackHistory =
     data.feedbackHistory || [];

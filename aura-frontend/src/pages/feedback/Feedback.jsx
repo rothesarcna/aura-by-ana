@@ -1,3 +1,5 @@
+import { filterSectionRecords, sectionRoute } from "../../utils/sectionNavigation";
+import { useSectionContext } from "../../components/common/SectionContextBar";
 
 import { useState } from "react";
 
@@ -305,6 +307,7 @@ function AddFeedback() {
   const initialComponent =
     (data.components || []).find(
       (component) =>
+        !component.archived &&
         sameId(
           component.id,
           requestedComponent
@@ -2448,8 +2451,12 @@ export default function Feedback({
 
   const permissions = usePermissions();
 
-  const feedback =
-    data.feedback || [];
+  const { componentId } = useSectionContext();
+
+  const feedback = filterSectionRecords(
+    data.feedback || [],
+    componentId
+  );
 
   const history =
     data.feedbackHistory || [];
@@ -2594,7 +2601,7 @@ export default function Feedback({
         <div className="toolbar">
           <Link
             className="btn"
-            to="/dashboard/feedback/add"
+            to={sectionRoute("/dashboard/feedback/add", componentId)}
           >
             + Record feedback
           </Link>

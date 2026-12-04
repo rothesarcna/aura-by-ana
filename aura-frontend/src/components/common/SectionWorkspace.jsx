@@ -1,3 +1,4 @@
+import { sectionRoute } from "../../utils/sectionNavigation";
 import { Link } from "react-router-dom";
 
 import {
@@ -44,7 +45,7 @@ function getGuidance(component, permissions, openTasks) {
       text: permissions.isAdviser
         ? "Students still have unfinished tasks associated with this approved section."
         : "Complete the remaining authorized tasks associated with this approved section.",
-      href: "/dashboard/team/tasks",
+      href: sectionRoute("/dashboard/team/tasks", component.id),
       label: "View revision tasks",
     };
   }
@@ -477,7 +478,7 @@ export default function SectionWorkspace({
 
             <div className="sx-actions">
               <Link
-                to="/dashboard/feedback/all"
+                to={sectionRoute("/dashboard/feedback/all", componentId)}
                 className="btn ghost small"
               >
                 Feedback journal
@@ -550,7 +551,7 @@ export default function SectionWorkspace({
 
             <div className="sx-actions">
               <Link
-                to="/dashboard/team/tasks"
+                to={sectionRoute("/dashboard/team/tasks", componentId)}
                 className="btn ghost small"
               >
                 {permissions.canCreateTask
@@ -579,7 +580,7 @@ export default function SectionWorkspace({
             <div className="sx-actions">
               <Link
                 className="btn ghost small"
-                to="/dashboard/feedback/clarifications"
+                to={sectionRoute("/dashboard/feedback/clarifications", componentId)}
               >
                 Clarification tracker
               </Link>
@@ -615,7 +616,7 @@ export default function SectionWorkspace({
             <div className="sx-actions">
               <Link
                 className="btn ghost small"
-                to="/dashboard/files/by-component"
+                to={sectionRoute("/dashboard/files/by-component", componentId)}
               >
                 Manage files
               </Link>
@@ -668,7 +669,7 @@ export default function SectionWorkspace({
           <div className="sx-actions">
             <Link
               className="btn ghost small"
-              to="/dashboard/history/timeline"
+              to={sectionRoute("/dashboard/history/timeline", componentId)}
             >
               View activity history
             </Link>
