@@ -432,7 +432,11 @@ function FileRow({ f }) {
 function AddForm({ kind }) {
   const { data, actions } = useProject();
 
-    const { componentId } = useSectionContext();
+  const {
+    componentId,
+    invalid,
+    section,
+  } = useSectionContext();
 
   const newFileForm = () => ({
     ...EMPTY_FORM,
@@ -494,6 +498,11 @@ function AddForm({ kind }) {
 
     setError("");
 
+    if (invalid) {
+      setError("The selected project section is unavailable.");
+      return;
+    }
+
     const name = form.name.trim();
 
     if (!name || name.length > 255) {
@@ -522,7 +531,7 @@ function AddForm({ kind }) {
         name,
         url,
         file,
-        componentId: form.componentId,
+        componentId: componentId || form.componentId,
       });
 
       if (result === null || result === false) {
@@ -626,22 +635,35 @@ function AddForm({ kind }) {
         <label>
           Connect to component
           <select
-            value={form.componentId}
-            disabled={busy}
+            value={componentId || form.componentId}
+            disabled={busy || Boolean(componentId) || invalid}
             onChange={(event) =>
               patch("componentId", event.target.value)
             }
           >
-            <SectionOptions
-              components={data.components}
-            />
+            {section ? (
+              <option value={componentId}>
+                {section.name}
+              </option>
+            ) : (
+              <SectionOptions
+                components={data.components}
+              />
+            )}
           </select>
+
+          {section && (
+            <small className="muted">
+              This resource will be connected to the
+              selected project section.
+            </small>
+          )}
         </label>
 
         <button
           className="btn"
           type="submit"
-          disabled={busy}
+          disabled={busy || invalid}
         >
           {busy
             ? kind === "file"
@@ -788,7 +810,7 @@ export default function Files({ view }) {
 
       {permissions.canAccess && (
         <AddForm
-          key={`${data.project?.id}-${kind}`}
+          key={`${data.project?.id}-${kind}-${componentId}`}
           kind={kind}
         />
       )}

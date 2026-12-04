@@ -614,9 +614,46 @@ export default function SectionWorkspace({
             />
 
             <div className="sx-actions">
+              {permissions.canAccess && (
+                <>
+                  <Link
+                    className="btn ghost small"
+                    to={sectionRoute(
+                      "/dashboard/files/uploaded",
+                      componentId
+                    )}
+                  >
+                    Upload file
+                  </Link>
+
+                  <Link
+                    className="btn ghost small"
+                    to={sectionRoute(
+                      "/dashboard/files/links",
+                      componentId
+                    )}
+                  >
+                    Add document link
+                  </Link>
+
+                  <Link
+                    className="btn ghost small"
+                    to={sectionRoute(
+                      "/dashboard/files/references",
+                      componentId
+                    )}
+                  >
+                    Add reference
+                  </Link>
+                </>
+              )}
+
               <Link
                 className="btn ghost small"
-                to={sectionRoute("/dashboard/files/by-component", componentId)}
+                to={sectionRoute(
+                  "/dashboard/files/by-component",
+                  componentId
+                )}
               >
                 Manage files
               </Link>
