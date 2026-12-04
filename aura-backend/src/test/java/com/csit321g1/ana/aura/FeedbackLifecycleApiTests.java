@@ -35,6 +35,7 @@ class FeedbackLifecycleApiTests {
     private MockHttpSession session;
 
     private long projectId;
+    private int taskSequence;
     private long componentId;
 
     private static final String PASSWORD =
@@ -53,6 +54,7 @@ class FeedbackLifecycleApiTests {
                 .build();
 
         session = null;
+        taskSequence = 0;
 
         String suffix = UUID.randomUUID().toString();
 
@@ -334,12 +336,12 @@ class FeedbackLifecycleApiTests {
 
         return """
                 {
-                    "title": "Revise related literature",
+                    "title": "%s",
                     "description": "Address adviser instructions",
                     "status": "%s",
                     "priority": "Medium"
                 }
-                """.formatted(taskStatus);
+                """.formatted(nextTaskTitle(), taskStatus);
     }
 
     private long createLinkedTask(
@@ -1817,6 +1819,14 @@ class FeedbackLifecycleApiTests {
         );
     }
 
+
+    private String nextTaskTitle() {
+        taskSequence++;
+
+        return taskSequence == 1
+                ? "Revise related literature"
+                : "Revise related literature " + taskSequence;
+    }
 }
 
 

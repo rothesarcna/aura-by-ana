@@ -41,6 +41,7 @@ class ProjectProgressApiTests {
     private MockMvc mvc;
     private MockHttpSession session;
     private long projectId;
+    private int taskSequence;
 
     private static final String PASSWORD =
             "ProgressTest123!";
@@ -58,6 +59,7 @@ class ProjectProgressApiTests {
                 .build();
 
         session = null;
+        taskSequence = 0;
 
         String suffix =
                 UUID.randomUUID().toString();
@@ -282,7 +284,7 @@ class ProjectProgressApiTests {
         return """
                 {
                     "componentId": %d,
-                    "title": "Revision task",
+                    "title": "%s",
                     "description": "Complete the required revision",
                     "status": "%s",
                     "priority": "Medium",
@@ -290,7 +292,7 @@ class ProjectProgressApiTests {
                 }
                 """.formatted(
                         componentId,
-                        taskStatus,
+                        nextTaskTitle(), taskStatus,
                         LocalDate.now().plusDays(7)
                 );
     }
@@ -1349,5 +1351,13 @@ class ProjectProgressApiTests {
         );
 
         assertEquals(1, count.intValue());
+    }
+
+    private String nextTaskTitle() {
+        taskSequence++;
+
+        return taskSequence == 1
+                ? "Revision task"
+                : "Revision task " + taskSequence;
     }
 }
