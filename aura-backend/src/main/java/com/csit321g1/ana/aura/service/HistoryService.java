@@ -265,7 +265,7 @@ public class HistoryService {
     ) {
 
         AccessService.ProjectAccess ctx =
-                access.require(projectId, userId);
+                access.requireStudent(projectId, userId);
 
         // A revision must belong to an actual
         // academic section, feedback or task.

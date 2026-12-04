@@ -544,4 +544,167 @@ class InvitationSecurityApiTests {
         review(owner, "Approved", "External adviser approved", 200);
         assertSectionStatus("Approved");
     }
+
+
+@Test
+void leaderCanAssignTaskToRegisteredStudent()
+        throws Exception {
+
+    Account student = register("Student Member", false);
+
+    Long memberId = addMember(student, "Researcher");
+
+    request(
+            post(projectPath() + "/tasks"),
+            owner,
+            """
+            {
+                "title": "Revise literature review",
+                "componentId": %d,
+                "assigneeId": %d
+            }
+            """.formatted(componentId, memberId),
+            201
+    );
+}
+
+
+@Test
+void leaderCannotAssignTaskToInstructor()
+        throws Exception {
+
+    Account instructor = register("Instructor", true);
+
+    inviteAndAcceptInstructor(instructor);
+
+    MvcResult result = request(
+            get(projectPath() + "/members"),
+            owner,
+            null,
+            200
+    );
+
+    java.util.List<Number> memberIds =
+            com.jayway.jsonpath.JsonPath.read(
+                    result.getResponse().getContentAsString(),
+                    "$[?(@.userId == "
+                            + instructor.id()
+                            + ")].id"
+            );
+
+    org.junit.jupiter.api.Assertions.assertEquals(
+            1,
+            memberIds.size(),
+            "Expected exactly one instructor membership."
+    );
+
+    Long memberId = memberIds.get(0).longValue();
+
+    request(
+            post(projectPath() + "/tasks"),
+            owner,
+            """
+            {
+                "title": "Unauthorized instructor task",
+                "componentId": %d,
+                "assigneeId": %d
+            }
+            """.formatted(componentId, memberId),
+            400
+    );
+}
+
+
+@Test
+void studentCanAssignTaskToSelf()
+        throws Exception {
+
+    Account student = register("Student Member", false);
+
+    Long memberId = addMember(student, "Researcher");
+
+    request(
+            post(projectPath() + "/tasks"),
+            student,
+            """
+            {
+                "title": "Update research references",
+                "componentId": %d,
+                "assigneeId": %d
+            }
+            """.formatted(componentId, memberId),
+            201
+    );
+}
+
+@Test
+void instructorCannotRecordManualRevision()
+        throws Exception {
+
+    Account instructor = register("Instructor", true);
+
+    inviteAndAcceptInstructor(instructor);
+
+    request(
+            post(projectPath() + "/revisions"),
+            instructor,
+            """
+            {
+                "componentId": %d,
+                "summary": "Unauthorized student revision"
+            }
+            """.formatted(componentId),
+            403
+    );
+}
+
+@Test
+void studentCanRecordManualRevision()
+        throws Exception {
+
+    Account student = register("Student Member", false);
+
+    addMember(student, "Researcher");
+
+    request(
+            post(projectPath() + "/revisions"),
+            student,
+            """
+            {
+                "componentId": %d,
+                "summary": "Updated literature review references"
+            }
+            """.formatted(componentId),
+            201
+    );
+}
+
+@Test
+void instructorCanViewRevisionHistory()
+        throws Exception {
+
+    Account instructor = register("Instructor", true);
+
+    inviteAndAcceptInstructor(instructor);
+
+    request(
+            post(projectPath() + "/revisions"),
+            owner,
+            """
+            {
+                "componentId": %d,
+                "summary": "Completed academic revisions"
+            }
+            """.formatted(componentId),
+            201
+    );
+
+    request(
+            get(projectPath() + "/history"),
+            instructor,
+            null,
+            200
+    );
+}
+
 }

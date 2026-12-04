@@ -1,3 +1,4 @@
+
 export const ACADEMIC_ROLES = Object.freeze([
   "Team Leader",
   "Project Manager",
@@ -72,13 +73,24 @@ export function getProjectPermissions(
 
   const isMember = Boolean(currentMember);
 
-  const canAccess = isOwner || isMember;
+  const canAccess = Boolean(
+    project &&
+    !project.archived &&
+    (isOwner || isMember)
+  );
 
-  // ==========================================
-  // ACCOUNT-LEVEL ADVISER PERMISSIONS
-  // ==========================================
+  // Account-level permissions
 
   const isAdviser = isAdviserRole(user?.role);
+
+  const isStudent =
+    String(user?.role || "")
+      .trim()
+      .toLowerCase() === "student";
+
+  const canModifyWork = canAccess && isStudent;
+
+  const canManage = canModifyWork && isOwner;
 
   const registeredAdvisers =
     registeredMembers.filter((member) =>
@@ -99,7 +111,7 @@ export function getProjectPermissions(
   const canRecordExternalReview = Boolean(
     canAccess &&
     isOwner &&
-    !isAdviser &&
+    isStudent &&
     !hasRegisteredAdviser
   );
 
@@ -113,9 +125,9 @@ export function getProjectPermissions(
       ? REVIEW_SOURCES.EXTERNAL_ADVISER
       : null;
 
-  const canSubmitWork = Boolean(
-    canAccess && !isAdviser
-  );
+  // Submission permissions
+
+  const canSubmitWork = Boolean(canModifyWork);
 
   const canSubmitComponent = (component) => {
     if (
@@ -136,6 +148,8 @@ export function getProjectPermissions(
 
     return false;
   };
+
+  // Review permissions
 
   const getAllowedReviewStatuses = (component) => {
     if (
@@ -179,18 +193,22 @@ export function getProjectPermissions(
   const canReviewComponent = (component) =>
     getAllowedReviewStatuses(component).length > 0;
 
-  // ==========================================
-  // EXISTING TASK ASSIGNMENT PERMISSIONS
-  // ==========================================
+  // Task assignment permissions
 
-  const assignableMembers = isOwner
-    ? registeredMembers
-    : currentMember
-      ? [currentMember]
-      : [];
+  const assignableMembers = !canModifyWork
+    ? []
+    : isOwner
+      ? registeredMembers.filter(
+          (member) => !isAdviserRole(member.accountRole)
+        )
+      : currentMember
+        ? [currentMember]
+        : [];
 
   const canAssignTaskTo = (memberId) => {
-    if (!canAccess) return false;
+    if (!canModifyWork) {
+      return false;
+    }
 
     if (
       memberId === "" ||
@@ -207,6 +225,7 @@ export function getProjectPermissions(
 
   const canUpdateTask = (task) =>
     Boolean(
+      canModifyWork &&
       task &&
       (
         isOwner ||
@@ -217,22 +236,24 @@ export function getProjectPermissions(
       )
     );
 
+  // Team management permissions
+
   const canRemoveMember = (member) =>
     Boolean(
-      isOwner &&
+      canManage &&
       member &&
       !member.owner &&
       !sameId(member.userId, project?.ownerId)
     );
 
-  // ==========================================
-  // PERMISSION CONTRACT
-  // ==========================================
+  // Permission contract
 
   return {
     isOwner,
     isMember,
     isAdviser,
+    isStudent,
+    canModifyWork,
     canAccess,
     currentMember,
 
@@ -241,22 +262,22 @@ export function getProjectPermissions(
     registeredAdvisers,
     hasRegisteredAdviser,
 
-    canManageProject: isOwner,
-    canArchiveProject: isOwner,
+    canManageProject: canManage,
+    canArchiveProject: canManage,
 
-    canManageMembers: isOwner,
-    canManageResponsibilities: isOwner,
+    canManageMembers: canManage,
+    canManageResponsibilities: canManage,
 
-    canCreateComponent: canAccess,
-    canEditComponent: canAccess,
-    canArchiveComponent: isOwner,
+    canCreateComponent: canModifyWork,
+    canEditComponent: canModifyWork,
+    canArchiveComponent: canManage,
 
     canRecordFeedback: canAccess,
-    canRecordRevision: canAccess,
+    canRecordRevision: canModifyWork,
 
-    canCreateTask: canAccess,
-    canDeleteTask: isOwner,
-    canAssignOthers: isOwner,
+    canCreateTask: canModifyWork,
+    canDeleteTask: canManage,
+    canAssignOthers: canManage,
 
     canSubmitWork,
     canSubmitComponent,
@@ -269,7 +290,7 @@ export function getProjectPermissions(
     reviewSource,
     getAllowedReviewStatuses,
 
-    defaultAssignee: isOwner
+    defaultAssignee: !canModifyWork || isOwner
       ? ""
       : currentMember?.id || "",
 

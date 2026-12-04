@@ -593,6 +593,15 @@ public class AccessService {
             );
         }
 
+        if (!"student".equalsIgnoreCase(
+                target.getUser().getRole()
+        )) {
+            throw new BadRequestException(
+                    "Revision tasks can only be "
+                    + "assigned to registered students."
+            );
+        }
+
         return target;
     }
 
