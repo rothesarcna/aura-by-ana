@@ -1,63 +1,58 @@
-/* Instructor workspace */
+/* ==========================================
+   AURA — INSTRUCTOR WORKSPACE
+========================================== */
 
 .instructor-workspace {
   min-width: 0;
 }
 
-.iw-review-summary {
+/* Academic supervision layout */
+
+.iw-dashboard-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-  margin-bottom: 16px;
+  grid-template-columns:
+    minmax(0, 1.25fr)
+    minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
 }
 
-.dash .iw-review-summary a {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
+.iw-dashboard-grid > * {
   min-width: 0;
-  padding: 14px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--bg);
-  color: var(--text);
-  transition:
-    background 0.15s,
-    border-color 0.15s;
 }
 
-.dash .iw-review-summary a:hover {
-  background: var(--primary-soft);
-  border-color: var(--primary-border);
+.instructor-workspace .sw-card {
+  min-width: 0;
+  margin-bottom: 0;
 }
 
-.iw-review-summary strong {
-  font-size: 24px;
-  line-height: 1.2;
-}
+/* Review and clarification rows */
 
-.iw-review-summary small {
-  color: var(--muted);
-  font-size: var(--fs-xs, 12px);
-  overflow-wrap: anywhere;
-}
-
-.iw-review-row {
+.iw-review-row,
+.iw-clarification-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: 16px;
   padding: 16px 0;
   border-bottom: 1px solid var(--border);
 }
 
-.iw-review-row:last-child {
+.iw-review-row:last-child,
+.iw-clarification-row:last-child {
   border-bottom: none;
 }
 
-.iw-review-row .sw-row-content {
+.iw-review-row .sw-row-content,
+.iw-clarification-row .sw-row-content {
   align-items: flex-start;
-  gap: 7px;
+  gap: 8px;
+  min-width: 0;
+}
+
+.iw-review-row strong,
+.iw-clarification-row strong {
+  overflow-wrap: anywhere;
 }
 
 .dash .iw-review-action {
@@ -65,7 +60,7 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  min-height: 36px;
+  min-height: 38px;
   padding: 9px 14px;
   border: 1px solid var(--primary-border);
   border-radius: 10px;
@@ -73,6 +68,7 @@
   color: var(--primary);
   font-size: var(--fs-xs, 12px);
   font-weight: 600;
+  text-align: center;
   transition:
     background 0.15s,
     color 0.15s;
@@ -83,47 +79,213 @@
   color: #fff;
 }
 
+/* Clarification summary */
+
+.iw-clarification-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+  padding: 12px 14px;
+  margin-bottom: 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: var(--fs-xs, 12px);
+}
+
+.iw-clarification-summary strong {
+  color: var(--text);
+  font-weight: 700;
+}
+
 .iw-clamp {
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
   overflow-wrap: anywhere;
+  margin: 0;
+  font-size: var(--fs-sm, 13px);
+  line-height: 1.6;
+  color: var(--text);
 }
 
-.instructor-workspace .sw-card-footer a {
-  font-size: var(--fs-sm, 13px);
+.iw-response-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-xs, 12px);
   font-weight: 600;
 }
 
-.instructor-workspace .sw-card-footer a:hover {
-  text-decoration: underline;
+.iw-response-state::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.iw-response-state.unanswered {
+  color: var(--warn, #b7791f);
+}
+
+.iw-response-state.responded {
+  color: var(--accent);
+}
+
+/* Academic approval overview */
+
+.iw-approval-overview {
+  padding: 18px;
+  margin-bottom: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+}
+
+.iw-approval-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.iw-approval-heading > div {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.iw-approval-heading strong {
+  color: var(--accent);
+  font-size: 32px;
+  line-height: 1.15;
+  letter-spacing: -0.04em;
+}
+
+.iw-approval-heading span {
+  font-size: var(--fs-xs, 12px);
+}
+
+/* Approval status breakdown */
+
+.iw-progress-breakdown {
+  display: flex;
+  flex-direction: column;
+}
+
+.dash .iw-progress-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px 6px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  font-size: var(--fs-sm, 13px);
+  transition: background 0.15s;
+}
+
+.dash .iw-progress-row:hover {
+  background: var(--bg);
+  border-radius: 8px;
+}
+
+.iw-progress-row:last-child {
+  border-bottom: none;
+}
+
+.iw-progress-label {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.iw-progress-row strong {
+  flex-shrink: 0;
+  font-weight: 700;
+}
+
+.iw-status-dot {
+  width: 9px;
+  height: 9px;
+  flex-shrink: 0;
+  border-radius: 50%;
+}
+
+.iw-status-dot.approved {
+  background: var(--accent, #25876b);
+}
+
+.iw-status-dot.review {
+  background: #568ac5;
+}
+
+.iw-status-dot.revision {
+  background: var(--warn, #d69b39);
+}
+
+.iw-status-dot.pending {
+  background: var(--muted, #9ca3af);
+}
+
+.iw-progress-note {
+  margin: 16px 0 0;
+  font-size: var(--fs-xs, 12px);
+  line-height: 1.6;
+}
+
+/* Keyboard accessibility */
+
+.instructor-workspace a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+/* Responsive layout */
+
+@media (max-width: 1100px) {
+  .iw-dashboard-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @media (max-width: 600px) {
-  .iw-review-summary {
-    gap: 7px;
+  .iw-dashboard-grid {
+    gap: 14px;
   }
 
-  .dash .iw-review-summary a {
-    padding: 10px;
+  .iw-review-row,
+  .iw-clarification-row {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 12px;
   }
 
-  .iw-review-summary strong {
-    font-size: 20px;
-  }
-
-  .iw-review-row {
-    gap: 10px;
+  .iw-review-row .sw-row-content,
+  .iw-clarification-row .sw-row-content {
+    width: 100%;
   }
 
   .dash .iw-review-action {
-    padding: 8px 10px;
+    width: 100%;
+    min-height: 40px;
   }
-}
 
-@media (max-width: 360px) {
-  .iw-review-summary {
-    grid-template-columns: 1fr;
+  .iw-approval-overview {
+    padding: 14px;
+  }
+
+  .iw-approval-heading strong {
+    font-size: 28px;
+  }
+
+  .iw-clarification-summary {
+    gap: 8px 14px;
   }
 }

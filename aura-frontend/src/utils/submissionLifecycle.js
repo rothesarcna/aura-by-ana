@@ -48,6 +48,15 @@ export function getLatestSubmission(
   );
 }
 
+// Review readiness is distinct from section status and role permissions.
+export function getReviewRecordIssue(component, submissions = []) {
+  if (!component || !["Submitted", "Under Review", "Resubmitted"].includes(component.status)) return null;
+  const latest = getLatestSubmission(submissions, component.id);
+  if (!latest) return "No submission record exists for this section.";
+  if (latest.status !== component.status) return "The latest submission and section statuses are inconsistent.";
+  return null;
+}
+
 export function getOpenTaskCount(
   component,
   tasks = []

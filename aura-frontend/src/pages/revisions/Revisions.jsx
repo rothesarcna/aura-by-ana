@@ -1,3 +1,4 @@
+import { getReviewRecordIssue } from "../../utils/submissionLifecycle";
 import { getSectionWorkflow } from "../../utils/sectionWorkflow";
 
 import { useState, useEffect } from "react";
@@ -121,7 +122,8 @@ function SubmissionCard({ revision }) {
       approvalConflict,
     },
     permissions,
-    data.feedback || []
+    data.feedback || [],
+    data
   );
 
   const guidance = {
@@ -163,7 +165,7 @@ function SubmissionCard({ revision }) {
           title="Open full project section"
         >
           {component.name}
-          <span aria-hidden="true"> ↗</span>
+          <span aria-hidden="true"> â†—</span>
         </Link>
       }
       action={<StatusBadge status={status} />}
@@ -324,9 +326,14 @@ export default function Revisions({ view }) {
       );
     });
 
-  const awaitingReview = revisions.filter(
+  const reviewCandidates = revisions.filter(
     (revision) => REVIEW_STATUSES.includes(revision.status)
-  ).length;
+  );
+  const awaitingReview = reviewCandidates.filter((revision) => {
+    const component = (data.components || []).find(item => sameId(item.id, revision.componentId || revision.id));
+    return component && !getReviewRecordIssue(component, data.submissions || []);
+  }).length;
+  const reviewIssues = reviewCandidates.length - awaitingReview;
 
   const forRevision = revisions.filter(
     (revision) =>
@@ -364,6 +371,7 @@ export default function Revisions({ view }) {
           </div>
           <small className="muted">
             Submitted, under review and resubmitted
+            {reviewIssues > 0 && ` (${reviewIssues} record issue${reviewIssues === 1 ? "" : "s"})`}
           </small>
         </Card>
 

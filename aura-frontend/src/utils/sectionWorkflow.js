@@ -1,4 +1,4 @@
-import { getLatestSubmission, getOpenTaskCount } from "./submissionLifecycle.js";
+import { getReviewRecordIssue } from "./submissionLifecycle.js";
 const REVIEW_STATUSES = [
   "Submitted",
   "Under Review",
@@ -121,6 +121,15 @@ export function getSectionWorkflow(
     );
   }
 
+  const reviewIssue = data && Array.isArray(data.submissions)
+    ? getReviewRecordIssue(component, data.submissions)
+    : null;
+  if (reviewIssue) {
+    return result("review-record-conflict", "Submission record needs attention",
+      reviewIssue + " Review is unavailable until the records are reconciled.",
+      "View section", "section-submissions", "danger", "attention", 0);
+  }
+
   if (permissions.canReviewComponent(component)) {
     return result(
       "review",
@@ -162,14 +171,6 @@ export function getSectionWorkflow(
     );
   }
 
-  if (status === "For Revision" && permissions.canSubmitWork && data) {
-    const latest = getLatestSubmission(data.submissions || [], component.id);
-    const tasks = data.tasks || [];
-    const linked = latest && tasks.some(task => isActive(task) && sameId(task.componentId, component.id) && feedback.some(item => sameId(item.id, task.feedbackId) && sameId(item.sourceSubmissionId, latest.id)));
-    if (!linked) return result("plan-revisions", "Create revision tasks", "Create a task from the latest submission feedback.", "Create revision tasks", "section-feedback", "warning", "attention", 1);
-    if (getOpenTaskCount(component, tasks) > 0) return result("complete-revisions", "Complete revision tasks", "Finish remaining tasks before resubmitting.", "Complete revision tasks", "section-tasks", "warning", "attention", 2);
-    return result("resubmit", "Ready to resubmit", "Revision tasks are complete. Submit the revised document link.", "Resubmit revised work", "section-submissions", "success", "attention", 3);
-  }
 
   if (unplannedFeedback.length > 0) {
     const number = unplannedFeedback.length;
