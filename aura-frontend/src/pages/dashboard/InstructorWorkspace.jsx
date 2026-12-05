@@ -204,10 +204,16 @@ export default function InstructorWorkspace({
     },
     {
       label: "Awaiting review",
-      count: reviewQueue.length,
+      count: validReviews.length,
       tone: "review",
       to: ROUTES.awaitingReview,
     },
+    ...(reviewIssues > 0 ? [{
+      label: "Submission record issues",
+      count: reviewIssues,
+      tone: "revision",
+      to: ROUTES.awaitingReview,
+    }] : []),
     {
       label: "Awaiting student revisions",
       count: revisionSections.length,

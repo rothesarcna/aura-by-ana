@@ -165,7 +165,7 @@ function SubmissionCard({ revision }) {
           title="Open full project section"
         >
           {component.name}
-          <span aria-hidden="true"> â†—</span>
+          <span aria-hidden="true"> ↗</span>
         </Link>
       }
       action={<StatusBadge status={status} />}
