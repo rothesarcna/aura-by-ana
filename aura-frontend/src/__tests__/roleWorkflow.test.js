@@ -240,9 +240,8 @@ describe("role-specific workspace navigation", () => {
     expect(labels).toEqual([
       "Dashboard",
       "Review Queue",
+      "Feedback & Clarifications",
       "Project Sections",
-      "Next Actions",
-      "Feedback",
       "Resources",
       "Activity & History",
       "Team Members",
@@ -254,13 +253,13 @@ describe("role-specific workspace navigation", () => {
     expect(labels).not.toContain("Revision Tasks");
   });
 
-  it("opens the submitted review queue for instructors", () => {
+  it("opens the awaiting review queue for instructors", () => {
     expect(
       sidebarPaths({
         hasProject: true,
         role: "adviser",
       })
-    ).toContain("/dashboard/revisions/submitted");
+    ).toContain("/dashboard/revisions/awaiting-review");
   });
 
   it("provides supervised projects on instructor home", () => {

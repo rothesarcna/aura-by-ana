@@ -1,4 +1,3 @@
-
 package com.csit321g1.ana.aura.config;
 
 import jakarta.servlet.http.HttpServletResponse;
@@ -50,6 +49,32 @@ public class SecurityConfig {
                 .requestMatchers(
                     HttpMethod.GET,
                     "/api/auth/csrf"
+                )
+                .permitAll()
+
+                .requestMatchers(
+                    "/api/**"
+                )
+                .authenticated()
+
+                .requestMatchers(
+                    HttpMethod.GET,
+                    "/",
+                    "/index.html",
+                    "/assets/**",
+                    "/favicon.ico",
+                    "/login",
+                    "/register",
+                    "/dashboard",
+                    "/dashboard/**",
+                    "/home",
+                    "/home/**",
+                    "/projects",
+                    "/projects/**",
+                    "/account",
+                    "/account/**",
+                    "/settings",
+                    "/help"
                 )
                 .permitAll()
 

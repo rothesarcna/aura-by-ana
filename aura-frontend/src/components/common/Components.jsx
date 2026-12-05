@@ -12,6 +12,8 @@ import {
   getProjectPermissions,
 } from "../../utils/projectPermissions";
 
+import { getReviewRecordIssue } from "../../utils/submissionLifecycle";
+
 import ComponentForm from "./ComponentForm";
 import SectionWorkspace from "./SectionWorkspace";
 import SectionOverview from "./SectionOverview";
@@ -423,6 +425,7 @@ export default function Components({ view }) {
           components={components}
           shownComponents={shownComponents}
           feedback={feedback}
+          data={data}
           permissions={permissions}
           ownerName={ownerName}
           busyId={busyId}
@@ -570,8 +573,9 @@ export default function Components({ view }) {
 
       <Card title="Submissions & Adviser Approval">
         <p className="muted">
-          Submit academic work, track submission versions,
-          and record authorized adviser decisions.
+          {permissions.isAdviser
+            ? "Review student submissions and monitor academic decisions."
+            : "Submit academic work, track submission versions, and record authorized adviser decisions."}
         </p>
 
         {components.length === 0 ? (
@@ -614,7 +618,8 @@ export default function Components({ view }) {
                           ? component.status === "For Revision"
                             ? "Resubmit work"
                             : "Submit work"
-                          : permissions.canReviewComponent(component)
+                          : permissions.canReviewComponent(component) &&
+                            !getReviewRecordIssue(component, data.submissions || [])
                             ? "Review submission"
                             : "View submission"}
                       </Link>

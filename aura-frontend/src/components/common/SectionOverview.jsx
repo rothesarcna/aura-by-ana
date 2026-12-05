@@ -1,3 +1,4 @@
+import { getReviewRecordIssue } from "../../utils/submissionLifecycle";
 import { getSectionWorkflow } from "../../utils/sectionWorkflow";
 import { Link, useNavigate } from "react-router-dom";
 
@@ -93,6 +94,7 @@ function Metric({ label, value, tone }) {
 function SectionCard({
   component,
   feedback,
+  data,
   permissions,
   ownerName,
   busyId,
@@ -147,7 +149,8 @@ function SectionCard({
   const readiness = getSectionWorkflow(
     component,
     permissions,
-    feedback
+    feedback,
+    permissions.isAdviser ? data : null
   );
 
   const detailsPath =
@@ -349,6 +352,7 @@ export default function SectionOverview({
   components = [],
   shownComponents = [],
   feedback = [],
+  data = null,
   permissions,
   ownerName,
   busyId,
@@ -363,7 +367,8 @@ export default function SectionOverview({
     getSectionWorkflow(
       component,
       permissions,
-      feedback
+      feedback,
+      permissions.isAdviser ? data : null
     ).rank;
 
   const visibleComponents = shownComponents
@@ -386,7 +391,8 @@ export default function SectionOverview({
       (component) =>
         REVIEW_STATUSES.includes(
           component.status
-        )
+        ) && (!permissions.isAdviser || !data ||
+          !getReviewRecordIssue(component, data.submissions || []))
     ).length;
 
   const forRevision =
@@ -498,6 +504,7 @@ export default function SectionOverview({
                 key={component.id}
                 component={component}
                 feedback={feedback}
+                data={data}
                 permissions={permissions}
                 ownerName={ownerName}
                 busyId={busyId}

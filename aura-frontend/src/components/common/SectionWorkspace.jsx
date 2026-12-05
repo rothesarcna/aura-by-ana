@@ -336,7 +336,7 @@ const [expandedPanel, setExpandedPanel] =
       <section className="sx-hero">
         <div className="sx-hero-top">
           <span className="sx-eyebrow">
-            PROJECT SECTION
+            {permissions.isAdviser ? "ACADEMIC SUPERVISION" : "PROJECT SECTION"}
           </span>
 
           <StatusBadge status={component.status} />
@@ -379,9 +379,9 @@ const [expandedPanel, setExpandedPanel] =
 
       <nav className="sx-tabs" aria-label="Section workspace views">
         {[
-          ["section-submissions", "Workflow"],
-          ["section-feedback", "Feedback"],
-          ["section-tasks", "Tasks"],
+          ["section-submissions", permissions.isAdviser ? "Submissions" : "Workflow"],
+          ["section-feedback", permissions.isAdviser ? "Feedback & Clarifications" : "Feedback"],
+          ["section-tasks", permissions.isAdviser ? "Revision Tasks" : "Tasks"],
           ["section-history", "History"],
           ["section-resources", "Resources"],
         ].map(([id, label]) => (
@@ -393,16 +393,16 @@ const [expandedPanel, setExpandedPanel] =
         ))}
       </nav>
       <section id="section-submissions" hidden={expandedPanel !== "section-submissions"} className="sx-flow">
-        <ol className="sx-flow-steps" aria-label="Submission workflow">
+        {!permissions.isAdviser && <ol className="sx-flow-steps" aria-label="Submission workflow">
           {["Submit", "Review", "Revise", "Resubmit", "Approve"].map((label, index) => (
             <li key={label} aria-current={index === stage ? "step" : undefined} className={index === stage ? "current" : ""}>
               <span>{index + 1}</span>{label}
             </li>
           ))}
-        </ol>
+        </ol>}
         <div className="sx-flow-guidance"><strong>{guidance.title}</strong><p className="muted">{guidance.text}</p></div>
         {component.approvalConflict && <p className="danger">Approved with unfinished tasks</p>}
-        <SubmissionPanel component={component} workflowContent={component.status === "For Revision" ? (
+        <SubmissionPanel component={component} workflowContent={!permissions.isAdviser && component.status === "For Revision" ? (
           <div className="sx-flow-revision">
             <h3>Revision feedback</h3>
             <RecordList items={revisionFeedback} empty="No feedback recorded yet." render={item => <>
@@ -523,7 +523,7 @@ const [expandedPanel, setExpandedPanel] =
 
         <GuidedPanel
         id="section-tasks"
-        title="Next Actions"
+        title={permissions.isAdviser ? "Revision Tasks" : "Next Actions"}
         summary={openTasks > 0 ? formatCount(openTasks, "remaining task") : totalTasks > 0 ? "All tasks complete" : "No tasks yet"}
         expanded={expandedPanel === "section-tasks"}
       >
@@ -548,7 +548,7 @@ const [expandedPanel, setExpandedPanel] =
 
             <RecordList
               items={tasks}
-              empty="No actions yet."
+              empty={permissions.isAdviser ? "No student revision tasks recorded yet." : "No actions yet."}
               render={(task) => (
                 <>
                   <div className="sx-record-main">
@@ -663,7 +663,7 @@ const [expandedPanel, setExpandedPanel] =
                   componentId
                 )}
               >
-                Manage resource links
+                {permissions.isAdviser ? "View section resources" : "Manage resource links"}
               </Link>
             </div>
           </Card>
