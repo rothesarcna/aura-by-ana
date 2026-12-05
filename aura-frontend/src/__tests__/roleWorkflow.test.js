@@ -240,9 +240,8 @@ describe("role-specific workspace navigation", () => {
     expect(labels).toEqual([
       "Dashboard",
       "Review Queue",
+      "Feedback & Clarifications",
       "Project Sections",
-      "Next Actions",
-      "Feedback",
       "Resources",
       "Activity & History",
       "Team Members",

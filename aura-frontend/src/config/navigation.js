@@ -347,7 +347,43 @@ export const PROJECT_SIDEBAR = [
 ========================================== */
 
 export const INSTRUCTOR_PROJECT_SIDEBAR = [
-  { heading: "Supervision", items: [OVERVIEW_ITEM, { ...SUBMISSIONS_ITEM, label: "Review Queue", to: "/dashboard/revisions/awaiting-review", desc: "Review submitted academic work and record review decisions." }, SECTIONS_ITEM, ACTIONS_ITEM, FEEDBACK_ITEM, RESOURCES_ITEM, HISTORY_ITEM, TEAM_ITEM, { ...SETTINGS_ITEM, label: "Project Information", desc: "View project details, deadlines and academic status." }] },
+  {
+    heading: "Academic Supervision",
+    items: [
+      {
+        ...OVERVIEW_ITEM,
+        desc: "Monitor academic progress and work requiring your attention.",
+      },
+      {
+        ...SUBMISSIONS_ITEM,
+        label: "Review Queue",
+        to: "/dashboard/revisions/awaiting-review",
+        desc: "Review student submissions and record academic decisions.",
+      },
+      {
+        ...FEEDBACK_ITEM,
+        label: "Feedback & Clarifications",
+        desc: "Provide academic guidance and respond to student questions.",
+      },
+      {
+        ...SECTIONS_ITEM,
+        desc: "Monitor academic deliverables and section approval status.",
+      },
+    ],
+  },
+  {
+    heading: "Project Information",
+    items: [
+      RESOURCES_ITEM,
+      HISTORY_ITEM,
+      TEAM_ITEM,
+      {
+        ...SETTINGS_ITEM,
+        label: "Project Information",
+        desc: "View project details, deadlines and academic status.",
+      },
+    ],
+  },
 ];
 
 /* ==========================================
@@ -422,6 +458,15 @@ export function getPageMeta(
     .flatMap((group) => group.items)
     .find((entry) =>
       entry.match(sectionId, viewId)
+    ) ??
+    (
+      isInstructorRole(options.role) &&
+      ACTIONS_ITEM.match(sectionId, viewId)
+        ? {
+            ...ACTIONS_ITEM,
+            desc: "Monitor student revision tasks and completion progress.",
+          }
+        : undefined
     );
 
   const view = section.views.find(
