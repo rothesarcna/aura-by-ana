@@ -577,9 +577,41 @@ public class AssistantService {
 
             int status = e.getStatusCode().value();
 
+            String providerStatus = "UNKNOWN";
+            String providerMessage = "No provider details available";
+
+            try {
+                var mapper = new tools.jackson.databind.ObjectMapper();
+                var error = mapper.readTree(
+                        e.getResponseBodyAsString()
+                ).path("error");
+
+                providerStatus = error.path("status").asText();
+                providerMessage = error.path("message").asText();
+
+                if (apiKey != null && !apiKey.isBlank()) {
+                    providerMessage = providerMessage.replace(
+                            apiKey, "[REDACTED]"
+                    );
+                }
+
+                providerMessage = providerMessage
+                        .replaceAll("[\\r\\n]", " ");
+
+                if (providerMessage.length() > 1000) {
+                    providerMessage = providerMessage.substring(0, 1000);
+                }
+
+            } catch (Exception ignored) {
+                // Do not log raw provider responses.
+            }
+
             log.error(
-                    "Gemini API request failed. HTTP status: {}",
-                    status
+                    "Gemini API failed. Model: {}, HTTP: {}, Provider status: {}, Message: {}",
+                    model,
+                    status,
+                    providerStatus,
+                    providerMessage
             );
 
             if (status == 429) {
