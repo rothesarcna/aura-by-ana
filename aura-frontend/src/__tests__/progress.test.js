@@ -524,9 +524,25 @@ describe("automatic section and project progress", () => {
   });
 
   it("rejects approval when unfinished tasks exist", async () => {
-    const section = seedSection({
-      status: "Under Review",
-    });
+    const section = seedSection();
+
+    const submission = await projectApi.addSubmission(
+      TEST_PROJECT_ID,
+      section.id,
+      {
+        reference: "https://example.com/progress-test",
+        notes: "Submission for approval validation.",
+      }
+    );
+
+    await projectApi.setComponentStatus(
+      TEST_PROJECT_ID,
+      section.id,
+      "Under Review",
+      "Review started.",
+      submission.id,
+      "External Academic Adviser"
+    );
 
     seedTask(section);
 
@@ -534,7 +550,10 @@ describe("automatic section and project progress", () => {
       projectApi.setComponentStatus(
         TEST_PROJECT_ID,
         section.id,
-        "Approved"
+        "Approved",
+        "Approval requested.",
+        submission.id,
+        "External Academic Adviser"
       )
     ).rejects.toMatchObject({
       response: {
@@ -546,17 +565,36 @@ describe("automatic section and project progress", () => {
   });
 
   it("rejects resubmission when unfinished tasks exist", async () => {
-    const section = seedSection({
-      status: "For Revision",
-    });
+    const section = seedSection();
+
+    const submission = await projectApi.addSubmission(
+      TEST_PROJECT_ID,
+      section.id,
+      {
+        reference: "https://example.com/version-1",
+        notes: "Initial submission.",
+      }
+    );
+
+    await projectApi.setComponentStatus(
+      TEST_PROJECT_ID,
+      section.id,
+      "For Revision",
+      "Complete the remaining revision tasks.",
+      submission.id,
+      "External Academic Adviser"
+    );
 
     seedTask(section);
 
     await expect(
-      projectApi.setComponentStatus(
+      projectApi.addSubmission(
         TEST_PROJECT_ID,
         section.id,
-        "Resubmitted"
+        {
+          reference: "https://example.com/version-2",
+          notes: "Attempted resubmission.",
+        }
       )
     ).rejects.toMatchObject({
       response: {

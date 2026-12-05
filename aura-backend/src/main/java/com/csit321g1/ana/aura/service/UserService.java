@@ -1,4 +1,3 @@
-
 package com.csit321g1.ana.aura.service;
 
 import com.csit321g1.ana.aura.model.User;
@@ -76,7 +75,14 @@ public class UserService {
                 && !adviserSecret.isBlank()
                 && adviserSecret.equals(adviserCode);
 
+        if (adviserCode != null && !adviser) {
+            throw new IllegalArgumentException(
+                    "Invalid instructor registration code."
+            );
+        }
+
         // Create a new entity using only permitted fields.
+
         User user = new User();
 
         user.setFullName(fullName);

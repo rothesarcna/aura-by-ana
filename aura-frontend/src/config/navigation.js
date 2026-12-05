@@ -1,5 +1,7 @@
 
-// Sections marked scope: "project" require a selected project.
+/* ==========================================
+   AURA NAVIGATION CONFIGURATION
+========================================== */
 
 const SYSTEM_GROUP = {
   group: "System",
@@ -13,48 +15,21 @@ const SYSTEM_GROUP = {
       id: "notifications",
       label: "Notifications",
       views: [
-        {
-          id: "new-feedback",
-          label: "New Feedback",
-        },
-        {
-          id: "reminders",
-          label: "Revision Reminders",
-        },
-        {
-          id: "deadlines",
-          label: "Upcoming Deadlines",
-        },
-        {
-          id: "approvals",
-          label: "Adviser Approval Updates",
-        },
-        {
-          id: "team-activity",
-          label: "Team Activity Updates",
-        },
+        { id: "new-feedback", label: "New Feedback" },
+        { id: "reminders", label: "Revision Reminders" },
+        { id: "deadlines", label: "Upcoming Deadlines" },
+        { id: "approvals", label: "Adviser Approval Updates" },
+        { id: "team-activity", label: "Team Activity Updates" },
       ],
     },
     {
       id: "settings",
       label: "Settings",
       views: [
-        {
-          id: "general",
-          label: "General Preferences",
-        },
-        {
-          id: "notifications",
-          label: "Notification Preferences",
-        },
-        {
-          id: "display",
-          label: "Display Preferences",
-        },
-        {
-          id: "privacy",
-          label: "Privacy and Security",
-        },
+        { id: "general", label: "General Preferences" },
+        { id: "notifications", label: "Notification Preferences" },
+        { id: "display", label: "Display Preferences" },
+        { id: "privacy", label: "Privacy and Security" },
       ],
     },
     {
@@ -65,9 +40,9 @@ const SYSTEM_GROUP = {
   ],
 };
 
-// ==========================================
-// GLOBAL ROUTE REGISTRY
-// ==========================================
+/* ==========================================
+   GLOBAL ROUTE REGISTRY
+========================================== */
 
 export const MAIN_NAV = [
   {
@@ -84,9 +59,9 @@ export const MAIN_NAV = [
   SYSTEM_GROUP,
 ];
 
-// ==========================================
-// PROJECT ROUTE REGISTRY
-// ==========================================
+/* ==========================================
+   PROJECT ROUTE REGISTRY
+========================================== */
 
 export const PROJECT_NAV = [
   {
@@ -103,22 +78,10 @@ export const PROJECT_NAV = [
         label: "Components",
         scope: "project",
         views: [
-          {
-            id: "list",
-            label: "Component List",
-          },
-          {
-            id: "details",
-            label: "Component Details",
-          },
-          {
-            id: "status",
-            label: "Component Status",
-          },
-          {
-            id: "approval",
-            label: "Adviser Approval Status",
-          },
+          { id: "list", label: "Component List" },
+          { id: "details", label: "Component Details" },
+          { id: "status", label: "Component Status" },
+          { id: "approval", label: "Adviser Approval Status" },
         ],
       },
       {
@@ -126,26 +89,11 @@ export const PROJECT_NAV = [
         label: "Feedback & Issues",
         scope: "project",
         views: [
-          {
-            id: "all",
-            label: "All Feedback",
-          },
-          {
-            id: "add",
-            label: "Add Feedback",
-          },
-          {
-            id: "details",
-            label: "Feedback Details",
-          },
-          {
-            id: "clarifications",
-            label: "Clarification Requests",
-          },
-          {
-            id: "unresolved",
-            label: "Unresolved Issues",
-          },
+          { id: "all", label: "All Feedback" },
+          { id: "add", label: "Add Feedback" },
+          { id: "details", label: "Feedback Details" },
+          { id: "clarifications", label: "Clarification Requests" },
+          { id: "unresolved", label: "Unresolved Issues" },
         ],
       },
       {
@@ -153,30 +101,12 @@ export const PROJECT_NAV = [
         label: "Revision Reviews",
         scope: "project",
         views: [
-          {
-            id: "pending",
-            label: "Pending Revisions",
-          },
-          {
-            id: "submitted",
-            label: "Submitted Revisions",
-          },
-          {
-            id: "under-review",
-            label: "Under Review",
-          },
-          {
-            id: "for-revision",
-            label: "For Revision",
-          },
-          {
-            id: "resubmitted",
-            label: "Resubmitted",
-          },
-          {
-            id: "approved",
-            label: "Approved",
-          },
+          { id: "pending", label: "Pending Revisions" },
+          { id: "submitted", label: "Submitted Revisions" },
+          { id: "under-review", label: "Under Review" },
+          { id: "for-revision", label: "For Revision" },
+          { id: "resubmitted", label: "Resubmitted" },
+          { id: "approved", label: "Approved" },
         ],
       },
       {
@@ -184,22 +114,10 @@ export const PROJECT_NAV = [
         label: "Files & Links",
         scope: "project",
         views: [
-          {
-            id: "uploaded",
-            label: "Uploaded Files",
-          },
-          {
-            id: "links",
-            label: "Document Links",
-          },
-          {
-            id: "references",
-            label: "Reference Materials",
-          },
-          {
-            id: "by-component",
-            label: "Files by Component",
-          },
+          { id: "uploaded", label: "Uploaded Files" },
+          { id: "links", label: "Document Links" },
+          { id: "references", label: "Reference Materials" },
+          { id: "by-component", label: "Files by Component" },
         ],
       },
       {
@@ -207,22 +125,10 @@ export const PROJECT_NAV = [
         label: "Revision History",
         scope: "project",
         views: [
-          {
-            id: "timeline",
-            label: "Revision Timeline",
-          },
-          {
-            id: "previous-feedback",
-            label: "Previous Feedback",
-          },
-          {
-            id: "changes",
-            label: "Changes Made",
-          },
-          {
-            id: "records",
-            label: "Revision Records",
-          },
+          { id: "timeline", label: "Revision Timeline" },
+          { id: "previous-feedback", label: "Previous Feedback" },
+          { id: "changes", label: "Changes Made" },
+          { id: "records", label: "Revision Records" },
         ],
       },
       {
@@ -230,22 +136,10 @@ export const PROJECT_NAV = [
         label: "Team",
         scope: "project",
         views: [
-          {
-            id: "members",
-            label: "Team Members",
-          },
-          {
-            id: "tasks",
-            label: "Assigned Tasks",
-          },
-          {
-            id: "responsibilities",
-            label: "Member Responsibilities",
-          },
-          {
-            id: "progress",
-            label: "Team Progress",
-          },
+          { id: "members", label: "Team Members" },
+          { id: "tasks", label: "Assigned Tasks" },
+          { id: "responsibilities", label: "Member Responsibilities" },
+          { id: "progress", label: "Team Progress" },
         ],
       },
       {
@@ -259,21 +153,28 @@ export const PROJECT_NAV = [
   SYSTEM_GROUP,
 ];
 
-// ==========================================
-// SECTION LOOKUP
-// ==========================================
+/* ==========================================
+   SECTION LOOKUP
+========================================== */
 
 export const ALL_SECTIONS = [
-  ...MAIN_NAV.flatMap((g) => g.sections),
-  ...PROJECT_NAV.flatMap((g) => g.sections),
+  ...MAIN_NAV.flatMap((group) => group.sections),
+  ...PROJECT_NAV.flatMap((group) => group.sections),
 ];
 
 export const findSection = (id) =>
-  ALL_SECTIONS.find((s) => s.id === id);
+  ALL_SECTIONS.find((section) => section.id === id);
 
-// ==========================================
-// GLOBAL SIDEBAR
-// ==========================================
+/* ==========================================
+   ROLE HELPERS
+========================================== */
+
+export const isInstructorRole = (role) =>
+  String(role || "").trim().toLowerCase() === "adviser";
+
+/* ==========================================
+   GLOBAL SIDEBAR
+========================================== */
 
 export const GLOBAL_SIDEBAR = [
   {
@@ -283,220 +184,322 @@ export const GLOBAL_SIDEBAR = [
         label: "Home — My Projects",
         icon: "home",
         to: "/dashboard/overview",
-        match: (s) => s === "overview",
+        match: (section) => section === "overview",
+        desc: "Manage your academic projects.",
       },
       {
         label: "Settings",
         icon: "settings",
         to: "/dashboard/settings/general",
-        match: (s) => s === "settings",
+        match: (section) => section === "settings",
         desc: "Manage how AURA looks and behaves for you.",
       },
       {
         label: "Account",
         icon: "user",
         to: "/dashboard/account/profile",
-        match: (s) => s === "account",
+        match: (section) => section === "account",
         desc: "Your profile, password and account options.",
       },
       {
         label: "Help & Guide",
         icon: "help",
         to: "/dashboard/help",
-        match: (s) => s === "help",
+        match: (section) => section === "help",
         desc: "Learn how to turn adviser feedback into clear revision tasks.",
       },
     ],
   },
 ];
 
-// ==========================================
-// PROJECT SIDEBAR
-// ==========================================
+export const INSTRUCTOR_GLOBAL_SIDEBAR =
+  GLOBAL_SIDEBAR.map((group) => ({
+    ...group,
+    items: group.items.map((item) => {
+      if (item.to === "/dashboard/overview") {
+        return {
+          ...item,
+          label: "Home — Supervised Projects",
+          desc: "Access and monitor your supervised academic projects.",
+        };
+      }
+
+      if (item.to === "/dashboard/help") {
+        return {
+          ...item,
+          desc: "Learn how to review student work and provide academic feedback.",
+        };
+      }
+
+      return { ...item };
+    }),
+  }));
+
+/* ==========================================
+   SHARED PROJECT NAVIGATION ITEMS
+========================================== */
+
+const OVERVIEW_ITEM = {
+  label: "Overview",
+  icon: "home",
+  to: "/dashboard/overview",
+  match: (section) => section === "overview",
+  desc: "Monitor project progress and academic activities.",
+};
+
+const SECTIONS_ITEM = {
+  label: "Project Sections",
+  icon: "sections",
+  to: "/dashboard/components/list",
+  match: (section) => section === "components",
+  desc: "Manage chapters, diagrams, prototypes and academic deliverables.",
+  tabs: ["list", "status", "approval"],
+};
+
+const ACTIONS_ITEM = {
+  label: "Next Actions",
+  icon: "actions",
+  to: "/dashboard/team/tasks",
+  match: (section, view) =>
+    section === "team" && view === "tasks",
+  desc: "Track revision tasks, assignments and deadlines.",
+  tabs: [],
+};
+
+const FEEDBACK_ITEM = {
+  label: "Feedback",
+  icon: "journal",
+  to: "/dashboard/feedback/all",
+  badge: "unresolvedFeedback",
+  match: (section) => section === "feedback",
+  desc: "Manage academic feedback and clarification requests.",
+  tabs: [
+    "all",
+    "unresolved",
+    "clarifications",
+    "add",
+  ],
+};
+
+const SUBMISSIONS_ITEM = {
+  label: "Submissions",
+  icon: "send",
+  to: "/dashboard/revisions/pending",
+  match: (section) => section === "revisions",
+  desc: "Submit academic work and track review decisions.",
+  tabs: [],
+};
+
+const RESOURCES_ITEM = {
+  label: "Resources",
+  icon: "file",
+  to: "/dashboard/files/uploaded",
+  match: (section) => section === "files",
+  desc: "Project documents, links and reference materials.",
+};
+
+const HISTORY_ITEM = {
+  label: "Activity & History",
+  icon: "history",
+  to: "/dashboard/history/timeline",
+  match: (section) => section === "history",
+  desc: "Track academic revisions, feedback versions and project activity.",
+  tabs: [
+    "timeline",
+    "changes",
+    "previous-feedback",
+    "records",
+  ],
+};
+
+const TEAM_ITEM = {
+  label: "Team Members",
+  icon: "team",
+  to: "/dashboard/team/members",
+  match: (section, view) =>
+    section === "team" && view !== "tasks",
+  desc: "View project members, responsibilities and team progress.",
+  tabs: [
+    "members",
+    "responsibilities",
+    "progress",
+  ],
+};
+
+const SETTINGS_ITEM = {
+  label: "Project Settings",
+  icon: "settings",
+  to: "/dashboard/project-settings",
+  match: (section) => section === "project-settings",
+  desc: "Manage project details, deadline and status.",
+};
+
+/* ==========================================
+   STUDENT PROJECT SIDEBAR
+========================================== */
 
 export const PROJECT_SIDEBAR = [
   {
     heading: "Main",
     items: [
-      {
-        label: "Dashboard",
-        icon: "home",
-        to: "/dashboard/overview",
-        match: (s) => s === "overview",
-      },
+      OVERVIEW_ITEM,
+    ],
+  },
+  {
+    heading: "Workspace",
+    items: [
+      SECTIONS_ITEM,
+      ACTIONS_ITEM,
+      FEEDBACK_ITEM,
+      SUBMISSIONS_ITEM,
     ],
   },
   {
     heading: "Project Management",
     items: [
-      {
-        label: "Project Sections",
-        icon: "sections",
-        to: "/dashboard/components/list",
-        match: (s) => s === "components",
-        desc: "Every chapter, diagram, prototype and presentation in this project.",
-        tabs: [
-          "list",
-          "status",
-          "approval",
-        ],
-      },
-      {
-        label: "Files & Links",
-        icon: "file",
-        to: "/dashboard/files/uploaded",
-        match: (s) => s === "files",
-        desc: "Documents, links and reference materials for this project.",
-      },
-      {
-        label: "Team Members",
-        icon: "team",
-        to: "/dashboard/team/members",
-        match: (s, v) =>
-          s === "team" && v !== "tasks",
-        desc: "Who is on the team and what each person is responsible for.",
-        tabs: [
-          "members",
-          "responsibilities",
-          "progress",
-        ],
-      },
-    ],
-  },
-  {
-    heading: "Feedback & Revisions",
-    items: [
-      {
-        label: "Feedback Journal",
-        icon: "journal",
-        to: "/dashboard/feedback/all",
-        badge: "unresolvedFeedback",
-        match: (s, v) =>
-          s === "feedback" &&
-          v !== "clarifications",
-        desc: "Everything your adviser has said, and what is still open.",
-        tabs: [
-          "all",
-          "unresolved",
-          "add",
-        ],
-      },
-      {
-        label: "Revision History",
-        icon: "history",
-        to: "/dashboard/history/timeline",
-        match: (s) => s === "history",
-        desc: "Track academic revisions, feedback versions and recorded project activity.",
-
-        // FIX-006:
-        // Expose all four existing history views.
-        tabs: [
-          "timeline",
-          "changes",
-          "previous-feedback",
-          "records",
-        ],
-      },
-      {
-        label: "Clarification Tracker",
-        icon: "clarify",
-        to: "/dashboard/feedback/clarifications",
-        match: (s, v) =>
-          s === "feedback" &&
-          v === "clarifications",
-        desc: "Questions you asked about unclear feedback.",
-        tabs: [],
-      },
-      {
-        label: "Next Actions",
-        icon: "actions",
-        to: "/dashboard/team/tasks",
-        match: (s, v) =>
-          s === "team" && v === "tasks",
-        desc: "Tasks created from feedback, who owns them and when they are due.",
-        tabs: [],
-      },
-    ],
-  },
-  {
-    heading: "Project Delivery",
-    items: [
-      {
-        label: "Submissions",
-        icon: "send",
-        to: "/dashboard/revisions/pending",
-        match: (s) => s === "revisions",
-        desc: "Track each revision from pending to approved.",
-      },
-    ],
-  },
-  {
-    heading: "Settings",
-    items: [
-      {
-        label: "Project Settings",
-        icon: "settings",
-        to: "/dashboard/project-settings",
-        match: (s) =>
-          s === "project-settings",
-        desc: "Manage project details, deadline and status.",
-      },
+      RESOURCES_ITEM,
+      HISTORY_ITEM,
+      TEAM_ITEM,
+      SETTINGS_ITEM,
     ],
   },
 ];
 
-// ==========================================
-// ADDITIONAL PAGE DESCRIPTIONS
-// ==========================================
+/* ==========================================
+   INSTRUCTOR PROJECT SIDEBAR
+========================================== */
+
+export const INSTRUCTOR_PROJECT_SIDEBAR = [
+  {
+    heading: "Main",
+    items: [
+      {
+        ...OVERVIEW_ITEM,
+        desc: "Monitor academic progress and review student work.",
+      },
+    ],
+  },
+  {
+    heading: "Supervision",
+    items: [
+      {
+        ...SUBMISSIONS_ITEM,
+        label: "Submission Reviews",
+        to: "/dashboard/revisions/submitted",
+        desc: "Review student submissions and record academic decisions.",
+      },
+      {
+        ...SECTIONS_ITEM,
+        desc: "Review project sections and their academic progress.",
+      },
+      {
+        ...FEEDBACK_ITEM,
+        desc: "Provide academic feedback and respond to student clarifications.",
+      },
+      {
+        ...ACTIONS_ITEM,
+        label: "Revision Tasks",
+        desc: "Monitor revision tasks assigned to student team members.",
+      },
+    ],
+  },
+  {
+    heading: "Project Information",
+    items: [
+      RESOURCES_ITEM,
+      HISTORY_ITEM,
+      TEAM_ITEM,
+    ],
+  },
+];
+
+/* ==========================================
+   ROLE-SPECIFIC NAVIGATION RESOLVER
+========================================== */
+
+export function getSidebar({
+  hasProject = false,
+  role = "student",
+  canManageProject = false,
+} = {}) {
+  const isInstructor = isInstructorRole(role);
+
+  if (!hasProject) {
+    return isInstructor
+      ? INSTRUCTOR_GLOBAL_SIDEBAR
+      : GLOBAL_SIDEBAR;
+  }
+
+  if (isInstructor) {
+    return INSTRUCTOR_PROJECT_SIDEBAR;
+  }
+
+  return PROJECT_SIDEBAR.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => {
+      if (item.to === "/dashboard/project-settings") {
+        return canManageProject;
+      }
+
+      return true;
+    }),
+  })).filter((group) => group.items.length > 0);
+}
+
+/* ==========================================
+   ADDITIONAL PAGE DESCRIPTIONS
+========================================== */
 
 const EXTRA_DESC = {
   notifications:
     "Updates about feedback, deadlines, approvals and your team.",
 };
 
-// ==========================================
-// PAGE HEADER AND TAB METADATA
-// ==========================================
+/* ==========================================
+   PAGE HEADER AND TAB METADATA
+========================================== */
 
 export function getPageMeta(
   sectionId,
   viewId,
-  hasProject
+  hasProject,
+  options = {}
 ) {
   const section = findSection(sectionId);
 
   if (
     !section ||
-    (
-      section.scope === "project" &&
-      !hasProject
-    )
+    (section.scope === "project" && !hasProject)
   ) {
     return null;
   }
 
-  const sidebar = hasProject
-    ? PROJECT_SIDEBAR
-    : GLOBAL_SIDEBAR;
+  const sidebar = getSidebar({
+    hasProject,
+    role: options.role || "student",
+    canManageProject:
+      options.canManageProject ?? true,
+  });
 
   const item = sidebar
-    .flatMap((g) => g.items)
-    .find((i) =>
-      i.match(sectionId, viewId)
+    .flatMap((group) => group.items)
+    .find((entry) =>
+      entry.match(sectionId, viewId)
     );
 
   const view = section.views.find(
-    (v) => v.id === viewId
+    (entry) => entry.id === viewId
   );
 
   const tabIds =
+    sectionId === "notifications" ? [] :
     item?.tabs ??
-    section.views.map((v) => v.id);
+    section.views.map((entry) => entry.id);
 
   const tabs = tabIds
     .map((id) =>
       section.views.find(
-        (v) => v.id === id
+        (entry) => entry.id === id
       )
     )
     .filter(Boolean);

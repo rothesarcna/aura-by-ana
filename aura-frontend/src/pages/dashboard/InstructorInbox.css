@@ -1,0 +1,126 @@
+
+.instructor-inbox {
+  margin: 0 0 24px;
+  padding: 24px;
+}
+
+.instructor-inbox-header,
+.instructor-inbox-item-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.instructor-inbox-header {
+  margin-bottom: 20px;
+}
+
+.instructor-inbox-header h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 8px;
+  font-size: 19px;
+}
+
+.instructor-inbox-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 20px;
+  background: #e6f0e9;
+  color: #0b3025;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.instructor-inbox-list {
+  display: grid;
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(min(100%, 320px), 1fr)
+  );
+  gap: 16px;
+}
+
+.instructor-inbox-item {
+  padding: 20px;
+  border: 1px solid #dce5df;
+  border-radius: 12px;
+}
+
+.instructor-inbox-item h3 {
+  margin: 0 0 6px;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+
+.instructor-inbox-item p {
+  margin: 8px 0;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.instructor-inbox-pending {
+  flex-shrink: 0;
+  padding: 5px 10px;
+  border-radius: 20px;
+  background: #fff3d6;
+  color: #805600;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.instructor-inbox-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid #dce5df;
+}
+
+.instructor-inbox-empty {
+  padding: 32px 16px;
+  text-align: center;
+  border: 1px dashed #dce5df;
+  border-radius: 12px;
+}
+
+.instructor-inbox-empty p {
+  margin: 8px 0 0;
+}
+
+.instructor-inbox-success {
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  border: 1px solid #bbdfc5;
+  border-radius: 8px;
+  background: #e6f4ea;
+  color: #176239;
+  font-size: 13px;
+}
+
+.instructor-inbox button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+@media (max-width: 600px) {
+  .instructor-inbox {
+    padding: 16px;
+  }
+
+  .instructor-inbox-header {
+    flex-wrap: wrap;
+  }
+
+  .instructor-inbox-actions button {
+    flex: 1;
+  }
+}

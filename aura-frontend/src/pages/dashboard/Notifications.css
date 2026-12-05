@@ -1,0 +1,228 @@
+/* ==========================================
+   AURA NOTIFICATIONS
+========================================== */
+
+.notifications-page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+.notifications-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.notifications-heading h1 {
+  margin: 0 0 6px;
+  color: var(--text);
+  font-size: 24px;
+  font-weight: 700;
+}
+
+.notifications-heading p {
+  margin: 0;
+}
+
+.notifications-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.notifications-filters {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.notifications-filters button {
+  border: 0;
+  border-radius: 12px;
+  padding: 10px 18px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 150ms ease;
+}
+
+.notifications-filters button:hover {
+  background: var(--primary-soft);
+}
+
+.notifications-filters button.active {
+  background: #0c3024;
+  color: #ffffff;
+}
+
+.notifications-category {
+  min-width: 180px;
+  max-width: 100%;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.notifications-summary {
+  margin: 16px 0 10px;
+  font-size: 13px;
+}
+
+.notifications-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.notifications-page .notification-item {
+  min-width: 0;
+  padding: 16px;
+  gap: 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: transparent;
+  transition:
+    background 150ms ease,
+    border-color 150ms ease,
+    transform 150ms ease;
+}
+
+.notifications-page .notification-item.unread {
+  background: var(--primary-soft);
+}
+
+.notifications-page .notification-item:hover:not(:disabled) {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  transform: translateY(-1px);
+}
+
+.notification-item:focus-visible,
+.notifications-filters button:focus-visible,
+.notifications-category:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+}
+
+.notification-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border-radius: 12px;
+  color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.notification-item .notif-text {
+  min-width: 0;
+  gap: 5px;
+}
+
+.notification-message {
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.notification-item.unread .notification-message {
+  font-weight: 600;
+}
+
+.notification-item:not(.unread) .notification-message {
+  font-weight: 400;
+}
+
+.notification-item .dot {
+  flex-shrink: 0;
+}
+
+.notification-type {
+  font-size: 12px;
+  color: var(--primary);
+}
+
+.notification-arrow {
+  flex-shrink: 0;
+  color: var(--text);
+  font-size: 26px;
+  line-height: 1;
+  opacity: 0.5;
+}
+
+.notification-item:hover .notification-arrow {
+  opacity: 1;
+}
+
+.notification-item:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+
+.notifications-error {
+  margin: 12px 0;
+  padding: 12px;
+  border-radius: 10px;
+  color: #b42318;
+  background: #fef3f2;
+  font-size: 13px;
+}
+
+/* ==========================================
+   RESPONSIVE
+========================================== */
+
+@media (max-width: 600px) {
+  .notifications-heading {
+    align-items: flex-start;
+  }
+
+  .notifications-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .notifications-category {
+    width: 100%;
+  }
+
+  .notifications-page .notification-item {
+    padding: 12px;
+    gap: 10px;
+  }
+
+  .notification-icon {
+    width: 36px;
+    height: 36px;
+  }
+
+  .notification-message {
+    font-size: 13px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notifications-page .notification-item,
+  .notifications-filters button {
+    transition: none;
+  }
+
+  .notifications-page .notification-item:hover {
+    transform: none;
+  }
+}

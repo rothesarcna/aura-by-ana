@@ -7,6 +7,8 @@ import {
   validateRevision,
 } from "../utils/feedbackLifecycle";
 
+import { validateTaskDraft } from "../utils/taskValidation";
+
 import {
   api,
   csrfClient,
@@ -348,6 +350,26 @@ export function installFakeServer({
     ...f,
 
     ...(() => {
+      const sourceSubmission = s.submissions.find(
+        (submission) =>
+          sameId(submission.id, f.sourceSubmissionId) &&
+          sameId(submission.projectId, f.projectId) &&
+          sameId(submission.componentId, f.componentId)
+      );
+
+      return {
+        sourceSubmissionId:
+          sourceSubmission?.id ?? null,
+
+        sourceSubmissionVersion:
+          sourceSubmission?.version ?? null,
+
+        sourceReviewSource:
+          sourceSubmission?.reviewSource ?? null,
+      };
+    })(),
+
+    ...(() => {
       const stats = getFeedbackTaskStats(
         f,
         s.feedback,
@@ -655,6 +677,16 @@ export function installFakeServer({
     ) {
       fail(400, "Invalid task feedback relationship.");
     }
+
+    const draftError = validateTaskDraft({
+      tasks: s.tasks,
+      projectId,
+      componentId,
+      title: body.title,
+      description: body.description,
+    });
+
+    if (draftError) fail(400, draftError);
 
     const task = {
       id: id(),
@@ -1710,13 +1742,12 @@ export function installFakeServer({
             fail(400, "A review status is required.");
           }
 
-          if (before === after) {
-            return ok(componentDto(component));
-          }
-
           if (
-            after === "Submitted" ||
-            after === "Resubmitted"
+            before !== after &&
+            (
+              after === "Submitted" ||
+              after === "Resubmitted"
+            )
           ) {
             fail(400, "Use the formal submission form.");
           }
@@ -1729,7 +1760,10 @@ export function installFakeServer({
                 ? ["For Revision", "Approved"]
                 : [];
 
-          if (!allowed.includes(after)) {
+          if (
+            before !== after &&
+            !allowed.includes(after)
+          ) {
             fail(400, "Invalid review transition.");
           }
 
@@ -1762,12 +1796,7 @@ export function installFakeServer({
             fail(403, "You are not authorized to review submissions.");
           }
 
-          if (
-            after === "Approved" &&
-            componentStats(component).openTaskCount > 0
-          ) {
-            fail(400, "Complete all unfinished tasks before approval.");
-          }
+
 
           const latest = s.submissions
             .filter(
@@ -1777,11 +1806,73 @@ export function installFakeServer({
             )
             .sort((a, b) => b.version - a.version)[0];
 
-          if (!latest || latest.status !== before) {
+          if (!latest) {
+            fail(400, "No submission record exists.");
+          }
+
+          const expectedSubmissionId =
+            body.expectedSubmissionId;
+
+          if (
+            !["string", "number"].includes(
+              typeof expectedSubmissionId
+            ) ||
+            !/^[1-9]\d*$/.test(
+              String(expectedSubmissionId)
+            ) ||
+            !Number.isSafeInteger(
+              Number(expectedSubmissionId)
+            )
+          ) {
+            fail(400, "Invalid expected submission ID.");
+          }
+
+          if (
+            !sameId(expectedSubmissionId, latest.id)
+          ) {
+            fail(
+              400,
+              "This submission is no longer current. Refresh the workspace and review the latest submission before recording a decision."
+            );
+          }
+
+          if (latest.status !== before) {
             fail(400, "Submission history requires reconciliation.");
           }
 
+
+
           const note = String(body.note || "").trim();
+
+          const requestedReviewerName = String(
+            body.reviewerName || ""
+          ).trim();
+
+          if (
+            body.reviewerName != null &&
+            String(body.reviewerName).length > 150
+          ) {
+            fail(400, "Reviewer name cannot exceed 150 characters.");
+          }
+
+          if (
+            reviewSource === "EXTERNAL_ADVISER" &&
+            !requestedReviewerName
+          ) {
+            fail(400, "Enter the external adviser name.");
+          }
+
+          const reviewerName =
+            reviewSource === "REGISTERED_ADVISER"
+              ? user.fullName
+              : requestedReviewerName;
+
+          if (
+            reviewerName != null &&
+            reviewerName.length > 150
+          ) {
+            fail(400, "Reviewer name cannot exceed 150 characters.");
+          }
 
           if (
             !note &&
@@ -1797,14 +1888,31 @@ export function installFakeServer({
             fail(400, "Review notes exceed 1000 characters.");
           }
 
+          if (
+            !["Under Review", "For Revision", "Approved"]
+              .includes(after)
+          ) {
+            fail(400, "Select a valid review decision.");
+          }
+
+          // Repeated valid decisions must not
+          // duplicate feedback or history.
+          if (before === after) {
+            return ok(componentDto(component));
+          }
+
+          if (
+            after === "Approved" &&
+            componentStats(component).openTaskCount > 0
+          ) {
+            fail(400, "Complete all unfinished tasks before approval.");
+          }
+
           Object.assign(latest, {
             status: after,
             reviewedById: user.id,
             reviewedBy: user.fullName,
-            reviewerName:
-              reviewSource === "REGISTERED_ADVISER"
-                ? user.fullName
-                : null,
+            reviewerName,
             reviewSource,
             reviewNotes: note,
             reviewedAt: now(),
@@ -1812,10 +1920,79 @@ export function installFakeServer({
 
           component.status = after;
 
+          if (after === "For Revision") {
+            const existingFeedback = s.feedback.find(
+              (item) =>
+                sameId(item.projectId, pid) &&
+                sameId(item.sourceSubmissionId, latest.id)
+            );
+
+            if (!existingFeedback) {
+              const feedback = {
+                id: id(),
+
+                projectId: pid,
+
+                componentId: component.id,
+
+                sourceSubmissionId: latest.id,
+
+                type: "Feedback",
+
+                text: note,
+
+                givenBy: reviewerName,
+
+                receivedOn: today(),
+
+                status: "Open",
+
+                version: 1,
+
+                previousFeedbackId: null,
+
+                clarifiesFeedbackId: null,
+
+                recordedBy: user.fullName,
+
+                recordedByUserId: user.id,
+
+                recordedByRole: user.role || "student",
+
+                createdAt: now(),
+
+                resolvedAt: null,
+              };
+
+              s.feedback.push(feedback);
+
+              log(
+                pid,
+                "Feedback",
+                `Revision feedback recorded for submission version ${latest.version}: ${note}`,
+                {
+                  componentId: component.id,
+                  feedbackId: feedback.id,
+                }
+              );
+            }
+          }
+
+          const reviewAttribution =
+            reviewSource === "REGISTERED_ADVISER"
+              ? `Registered adviser decision by ${user.fullName}`
+              : `External adviser decision recorded by ${user.fullName}${
+                  reviewerName
+                    ? `. External reviewer: ${reviewerName}`
+                    : ""
+                }`;
+
           log(
             pid,
             "Status Change",
-            `"${component.name}" changed from ${before} to ${component.status}`,
+            `"${component.name}" changed from ${before} to ${component.status} (submission version ${latest.version}). ${reviewAttribution}${
+              note ? `. Note: ${note}` : ""
+            }`,
             {
               componentId: component.id,
               oldValue: before,
@@ -1947,10 +2124,14 @@ export function installFakeServer({
 
             previousFeedbackId: null,
 
+            sourceSubmissionId: null,
+
             clarifiesFeedbackId:
               body.clarifiesFeedbackId ?? null,
 
             recordedBy: user.fullName,
+            recordedByUserId: user.id,
+            recordedByRole: user.role || "student",
 
             createdAt: now(),
 
@@ -2017,6 +2198,40 @@ export function installFakeServer({
           action === "revise" &&
           method === "post"
         ) {
+          const clarification =
+            String(feedback.type || "").toLowerCase() ===
+            "clarification";
+
+          const official =
+            String(feedback.recordedByRole || "")
+              .toLowerCase() === "adviser";
+
+          const instructor =
+            String(user.role || "").toLowerCase() ===
+            "adviser";
+
+          const sameAuthor =
+            feedback.recordedByUserId != null &&
+            String(feedback.recordedByUserId) ===
+            String(user.id);
+
+          if (
+            (official || clarification) &&
+            !sameAuthor
+          ) {
+            fail(
+              403,
+              "Only the original author can revise this record."
+            );
+          }
+
+          if (instructor && clarification) {
+            fail(
+              403,
+              "Respond to clarification questions using replies."
+            );
+          }
+
           if (
             feedback.status === "Superseded"
           ) {
@@ -2052,6 +2267,15 @@ export function installFakeServer({
             version: feedback.version + 1,
 
             previousFeedbackId: feedback.id,
+
+            recordedBy: user.fullName,
+            recordedByUserId: user.id,
+            recordedByRole: user.role || "student",
+
+            givenBy:
+              instructor || clarification
+                ? user.fullName
+                : body.givenBy || feedback.givenBy,
 
             receivedOn: today(),
 
@@ -2272,8 +2496,23 @@ export function installFakeServer({
             task.componentId
           );
 
+          const title = body.title ?? task.title;
+          const description = body.description ?? task.description;
+
+          const draftError = validateTaskDraft({
+            tasks: s.tasks,
+            projectId: pid,
+            componentId: task.componentId,
+            title,
+            description,
+            excludeTaskId: task.id,
+            previousTitle: task.title,
+          });
+
+          if (draftError) fail(400, draftError);
+
           Object.assign(task, {
-            title: body.title ?? task.title,
+            title: title.trim(),
 
             description:
               body.description ??

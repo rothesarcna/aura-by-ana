@@ -1,4 +1,10 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
+
+import {
+  sameSectionId,
+  sectionRoute,
+} from "../../utils/sectionNavigation";
 
 import { useProject } from "../../context/ProjectContext";
 
@@ -23,6 +29,65 @@ import {
   validateReview,
 } from "../../utils/submissionLifecycle";
 
+/**
+ * Opens the current feedback version associated
+ * with a particular academic submission.
+ *
+ * Historical submissions without linked feedback
+ * remain readable without displaying a broken link.
+ */
+function SubmissionFeedbackLink({
+  submission,
+  component,
+  feedback = [],
+}) {
+  const linkedFeedback = feedback
+    .filter(
+      (item) =>
+        item.archived !== true &&
+        item.active !== false &&
+        item.status !== "Superseded" &&
+        item.type !== "clarification" &&
+        sameSectionId(
+          item.projectId,
+          component.projectId
+        ) &&
+        sameSectionId(
+          item.componentId,
+          component.id
+        ) &&
+        sameSectionId(
+          item.sourceSubmissionId,
+          submission.id
+        )
+    )
+    .sort(
+      (a, b) =>
+        (Number(b.version) || 1) -
+        (Number(a.version) || 1)
+    )[0];
+
+  if (!linkedFeedback) {
+    return null;
+  }
+
+  return (
+    <div className="btn-row">
+      <Link
+        className="btn ghost small"
+        to={sectionRoute(
+          `/dashboard/feedback/details?id=${encodeURIComponent(
+            linkedFeedback.id
+          )}`,
+          component.id
+        )}
+      >
+        View revision feedback
+      </Link>
+    </div>
+  );
+}
+
 export default function SubmissionPanel({
   component,
 }) {
@@ -41,6 +106,10 @@ function SubmissionContent({ component }) {
   const [notes, setNotes] = useState("");
   const [decision, setDecision] = useState("");
   const [reviewNote, setReviewNote] = useState("");
+  const [reviewerName, setReviewerName] = useState(
+    () => String(data.project?.adviser || "").trim()
+  );
+  const [reviewTarget, setReviewTarget] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -52,6 +121,7 @@ function SubmissionContent({ component }) {
 
   const submissions = data.submissions || [];
   const tasks = data.tasks || [];
+  const feedback = data.feedback || [];
 
   if (!component) {
     return <Empty text="Select a project section." />;
@@ -134,12 +204,40 @@ function SubmissionContent({ component }) {
     }
   }
 
+  const staleReviewDraft =
+    reviewTarget !== null &&
+    (
+      !latest ||
+      !sameSectionId(reviewTarget.id, latest.id)
+    );
+
+  function captureReviewTarget() {
+    if (reviewTarget === null && latest) {
+      setReviewTarget({
+        id: latest.id,
+        version: latest.version,
+      });
+    }
+  }
+
+  function resetReviewDraft() {
+    setDecision("");
+    setReviewNote("");
+    setReviewerName(
+      String(data.project?.adviser || "").trim()
+    );
+    setReviewTarget(null);
+    setError("");
+  }
+
   async function handleReview(event) {
     event.preventDefault();
 
     if (busy) return;
 
     setError("");
+
+    const externalReviewer = reviewerName.trim();
 
     const validation = validateReview({
       component,
@@ -148,6 +246,10 @@ function SubmissionContent({ component }) {
       permissions,
       status: decision,
       note: reviewNote,
+      expectedSubmissionId: reviewTarget?.id ?? null,
+      reviewerName: permissions.canRecordExternalReview
+        ? externalReviewer
+        : null,
     });
 
     if (validation) {
@@ -161,7 +263,11 @@ function SubmissionContent({ component }) {
       const result = await actions.setApproval(
         component.id,
         decision,
-        reviewNote.trim()
+        reviewNote.trim(),
+        reviewTarget.id,
+        permissions.canRecordExternalReview
+          ? externalReviewer
+          : null
       );
 
       if (result === null || result === false) {
@@ -169,8 +275,7 @@ function SubmissionContent({ component }) {
         return;
       }
 
-      setDecision("");
-      setReviewNote("");
+      resetReviewDraft();
     } catch (err) {
       setError(
         err?.message || "Unable to record review."
@@ -211,6 +316,52 @@ function SubmissionContent({ component }) {
           {openTasks} unfinished task
           {openTasks !== 1 ? "s" : ""}
         </p>
+
+        {latest && (
+          <div className="alert">
+            <strong>
+              Current submission — Version {latest.version}
+            </strong>
+
+            <p className="muted">
+              Submitted by {latest.submittedBy || "Unknown user"}
+              {latest.submittedAt
+                ? ` · ${formatDate(latest.submittedAt)}`
+                : ""}
+            </p>
+
+            {latest.reference && (
+              <div className="btn-row">
+                {/^https?:\/\//i.test(latest.reference) ? (
+                  <a
+                    className="btn ghost small"
+                    href={latest.reference}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Open latest submission
+                  </a>
+                ) : (
+                  <p style={{ overflowWrap: "anywhere" }}>
+                    {latest.reference}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {latest.notes && (
+              <p
+                style={{
+                  whiteSpace: "pre-wrap",
+                  overflowWrap: "anywhere",
+                }}
+              >
+                {latest.notes}
+              </p>
+            )}
+
+          </div>
+        )}
 
         {error && (
           <p
@@ -328,6 +479,63 @@ function SubmissionContent({ component }) {
               </p>
             )}
 
+            <p className="muted">
+              Reviewing submission version{" "}
+              {reviewTarget?.version ?? latest.version}
+            </p>
+
+            {staleReviewDraft && (
+              <div className="alert" role="alert">
+                <strong>
+                  A newer submission is available.
+                </strong>
+
+                <p>
+                  Your current review draft belongs
+                  to an older submission. Inspect the
+                  latest version before recording
+                  another decision.
+                </p>
+
+                <button
+                  type="button"
+                  className="btn ghost small"
+                  onClick={resetReviewDraft}
+                  disabled={busy}
+                >
+                  Reset review draft
+                </button>
+              </div>
+            )}
+
+            {permissions.canRecordExternalReview && (
+              <div className="field">
+                <label
+                  htmlFor={`reviewer-name-${component.id}`}
+                >
+                  External adviser name
+                </label>
+
+                <input
+                  id={`reviewer-name-${component.id}`}
+                  value={reviewerName}
+                  onChange={(event) => {
+                    captureReviewTarget();
+                    setReviewerName(event.target.value);
+                  }}
+                  placeholder="Enter the adviser's full name"
+                  maxLength={150}
+                  required
+                  disabled={busy || staleReviewDraft}
+                />
+
+                <small className="muted">
+                  Enter the actual adviser who
+                  communicated this decision.
+                </small>
+              </div>
+            )}
+
             <div className="field">
               <label
                 htmlFor={`decision-${component.id}`}
@@ -338,11 +546,12 @@ function SubmissionContent({ component }) {
               <select
                 id={`decision-${component.id}`}
                 value={decision}
-                onChange={(event) =>
-                  setDecision(event.target.value)
-                }
+                onChange={(event) => {
+                  captureReviewTarget();
+                  setDecision(event.target.value);
+                }}
                 required
-                disabled={busy}
+                disabled={busy || staleReviewDraft}
               >
                 <option value="">
                   Select a decision
@@ -366,9 +575,10 @@ function SubmissionContent({ component }) {
               <textarea
                 id={`review-note-${component.id}`}
                 value={reviewNote}
-                onChange={(event) =>
-                  setReviewNote(event.target.value)
-                }
+                onChange={(event) => {
+                  captureReviewTarget();
+                  setReviewNote(event.target.value);
+                }}
                 placeholder="Document the decision or required revisions."
                 maxLength={1000}
                 rows={4}
@@ -376,7 +586,7 @@ function SubmissionContent({ component }) {
                   permissions.canRecordExternalReview ||
                   decision === "For Revision"
                 }
-                disabled={busy}
+                disabled={busy || staleReviewDraft}
               />
             </div>
 
@@ -391,7 +601,16 @@ function SubmissionContent({ component }) {
               <button
                 type="submit"
                 className="btn"
-                disabled={busy || !decision}
+                disabled={
+                  busy ||
+                  !decision ||
+                  !reviewTarget ||
+                  staleReviewDraft ||
+                  (
+                    permissions.canRecordExternalReview &&
+                    !reviewerName.trim()
+                  )
+                }
               >
                 {busy
                   ? "Saving..."
@@ -503,6 +722,15 @@ function SubmissionContent({ component }) {
                         "Unknown reviewer"}
                   </p>
 
+                  {submission.reviewSource ===
+                    "EXTERNAL_ADVISER" && (
+                    <p className="muted">
+                      External reviewer:{" "}
+                      {submission.reviewerName ||
+                        "Not recorded"}
+                    </p>
+                  )}
+
                   {submission.reviewedAt && (
                     <p className="muted">
                       {formatDate(
@@ -523,6 +751,12 @@ function SubmissionContent({ component }) {
                   )}
                 </div>
               )}
+
+              <SubmissionFeedbackLink
+                submission={submission}
+                component={component}
+                feedback={feedback}
+              />
             </article>
           ))
         )}

@@ -6,6 +6,11 @@ import com.csit321g1.ana.aura.dto.TaskDtos.TaskResponse;
 import com.csit321g1.ana.aura.dto.TaskDtos.TaskStatusRequest;
 
 import com.csit321g1.ana.aura.exception.BadRequestException;
+import com.csit321g1.ana.aura.exception.NotFoundException;
+
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
+import jakarta.persistence.PersistenceContext;
 
 import com.csit321g1.ana.aura.model.Feedback;
 import com.csit321g1.ana.aura.model.FeedbackStatus;
@@ -28,6 +33,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.stream.Collectors;
 
@@ -41,6 +47,10 @@ public class TaskService {
     private final SnapshotService snapshots;
     private final HistoryService history;
     private final NotificationService notifications;
+    private final SectionLockService sectionLocks;
+
+    @PersistenceContext
+    private EntityManager entityManager;
 
     public TaskService(
             RevisionTaskRepository tasks,
@@ -48,7 +58,8 @@ public class TaskService {
             AccessService access,
             SnapshotService snapshots,
             HistoryService history,
-            NotificationService notifications
+            NotificationService notifications,
+            SectionLockService sectionLocks
     ) {
         this.tasks = tasks;
         this.feedbackRepo = feedbackRepo;
@@ -56,6 +67,7 @@ public class TaskService {
         this.snapshots = snapshots;
         this.history = history;
         this.notifications = notifications;
+        this.sectionLocks = sectionLocks;
     }
 
     // ==========================================
@@ -68,6 +80,161 @@ public class TaskService {
         return task.getPriority() == null
                 ? TaskPriority.MEDIUM
                 : task.getPriority();
+    }
+
+    // ==========================================
+    // TASK TITLE VALIDATION
+    // ==========================================
+
+    private static String normalizeTaskTitle(
+            String title
+    ) {
+        if (title == null) {
+            return "";
+        }
+
+        return title
+                .replaceAll("(?U)\\s+", " ")
+                .trim()
+                .toLowerCase(Locale.ROOT);
+    }
+
+    private static String validateTaskTitle(
+            String title
+    ) {
+        String cleaned = Text.clean(title);
+
+        if (normalizeTaskTitle(cleaned).isEmpty()) {
+            throw new BadRequestException(
+                    "Task title is required."
+            );
+        }
+
+        if (cleaned.length() > 200) {
+            throw new BadRequestException(
+                    "Task titles cannot exceed "
+                    + "200 characters."
+            );
+        }
+
+        return cleaned;
+    }
+
+    // ==========================================
+    // SECTION LOCKING AND DUPLICATE PREVENTION
+    // ==========================================
+
+    private ProjectComponent lockTaskSection(
+            Long projectId,
+            Long componentId
+    ) {
+        try {
+            return sectionLocks.lockActiveSection(
+                    projectId,
+                    componentId
+            );
+        } catch (NotFoundException ex) {
+            throw new BadRequestException(
+                    "This task belongs to an archived "
+                    + "or unavailable project section."
+            );
+        }
+    }
+
+    private RevisionTask lockTaskForMutation(
+            Long projectId,
+            Long taskId
+    ) {
+        RevisionTask task =
+                access.task(projectId, taskId);
+
+        // Always acquire the section lock first.
+        // Creation, editing, status changes and
+        // archiving must follow the same lock order.
+        ProjectComponent component =
+                lockTaskSection(
+                        projectId,
+                        task.getComponent_id().getId()
+                );
+
+        // Reload the latest committed task state
+        // before evaluating permissions or changes.
+        entityManager.refresh(
+                task,
+                LockModeType.PESSIMISTIC_WRITE
+        );
+
+        if (task.isArchived()
+                || task.getProject() == null
+                || !Objects.equals(
+                        task.getProject().getId(),
+                        projectId
+                )) {
+
+            throw new NotFoundException(
+                    "Task not found in this project."
+            );
+        }
+
+        if (task.getComponent_id() == null
+                || !Objects.equals(
+                        task.getComponent_id().getId(),
+                        component.getId()
+                )) {
+
+            throw new BadRequestException(
+                    "The task's section has changed. "
+                    + "Refresh the workspace and try again."
+            );
+        }
+
+        validateActiveComponent(component);
+
+        return task;
+    }
+
+    private void validateUniqueTaskTitle(
+            Long projectId,
+            Long componentId,
+            String title,
+            Long excludedTaskId
+    ) {
+        String normalizedTitle =
+                normalizeTaskTitle(title);
+
+        List<RevisionTask> existingTasks =
+                tasks.findActiveSectionTasksForUpdate(
+                        projectId,
+                        componentId
+                );
+
+        boolean duplicate = existingTasks
+                .stream()
+                .filter(task -> !task.isArchived())
+                .filter(task ->
+                        excludedTaskId == null
+                        || !Objects.equals(
+                                task.getId(),
+                                excludedTaskId
+                        )
+                )
+                .anyMatch(task ->
+                        normalizedTitle.equals(
+                                normalizeTaskTitle(
+                                        task.getTitle()
+                                )
+                        )
+                );
+
+        if (duplicate) {
+            throw new BadRequestException(
+                    "A task named \""
+                    + title
+                    + "\" already exists in this section. "
+                    + "Use the existing task or enter "
+                    + "a different title."
+            );
+        }
     }
 
     // ==========================================
@@ -147,7 +314,7 @@ public class TaskService {
             Long forcedFeedbackId
     ) {
         AccessService.ProjectAccess ctx =
-                access.require(projectId, userId);
+                access.requireStudent(projectId, userId);
 
         // Prevent conflicting feedback references.
         if (forcedFeedbackId != null
@@ -235,16 +402,34 @@ public class TaskService {
             );
         }
 
-        // Approved sections must be reopened
-        // before additional work is introduced.
         validateTaskCreation(component);
 
-        // Preserve FIX-003 assignment permissions.
+        String title =
+                validateTaskTitle(req.title());
+
+        // Preserve existing assignment permissions.
         ProjectMember assignee =
                 access.requireTaskAssignment(
                         ctx,
                         req.assigneeId()
                 );
+
+        // Serialize task creation and title changes
+        // within the same project section.
+        component = lockTaskSection(
+                projectId,
+                component.getId()
+        );
+
+        validateTaskCreation(component);
+
+        // Applies to both manual and AI-created tasks.
+        validateUniqueTaskTitle(
+                projectId,
+                component.getId(),
+                title,
+                null
+        );
 
         TaskStatus status =
                 req.status() == null
@@ -257,7 +442,7 @@ public class TaskService {
         task.setComponent_id(component);
         task.setFeedback_id(feedback);
 
-        task.setTitle(Text.clean(req.title()));
+        task.setTitle(title);
 
         task.setDescription(
                 Text.clean(req.description())
@@ -312,9 +497,8 @@ public class TaskService {
 
         notifyAssignee(ctx, task, assignee);
 
-        // No manual progress write is required.
-        // The next snapshot automatically includes
-        // the newly created task.
+        // Progress is calculated from the current
+        // section tasks by ProjectSnapshot.
         return snapshots.load(ctx.project())
                 .toTask(task);
     }
@@ -488,10 +672,10 @@ public class TaskService {
             TaskRequest req
     ) {
         AccessService.ProjectAccess ctx =
-                access.require(projectId, userId);
+                access.requireStudent(projectId, userId);
 
         RevisionTask task =
-                access.task(
+                lockTaskForMutation(
                         projectId,
                         taskId
                 );
@@ -535,6 +719,9 @@ public class TaskService {
             );
         }
 
+        String newTitle =
+                validateTaskTitle(req.title());
+
         ProjectMember currentAssignee =
                 task.getAssignee_id();
 
@@ -568,6 +755,31 @@ public class TaskService {
                         ? priorityOrDefault(task)
                         : req.priority();
 
+        ProjectComponent component =
+                task.getComponent_id();
+
+        validateActiveComponent(component);
+
+        // Only check for new title conflicts when
+        // the normalized title actually changes.
+        // This preserves metadata editing for
+        // existing legacy tasks.
+        boolean titleChanged =
+                !normalizeTaskTitle(task.getTitle())
+                        .equals(
+                                normalizeTaskTitle(newTitle)
+                        );
+
+        if (titleChanged) {
+
+            validateUniqueTaskTitle(
+                    projectId,
+                    component.getId(),
+                    newTitle,
+                    task.getId()
+            );
+        }
+
         List<String> changes =
                 new ArrayList<>();
 
@@ -575,7 +787,7 @@ public class TaskService {
                 changes,
                 "title",
                 task.getTitle(),
-                Text.clean(req.title())
+                newTitle
         );
 
         Text.diff(
@@ -610,7 +822,7 @@ public class TaskService {
                 Text.clean(req.description())
         );
 
-        task.setTitle(Text.clean(req.title()));
+        task.setTitle(newTitle);
 
         task.setDescription(
                 Text.clean(req.description())
@@ -669,10 +881,10 @@ public class TaskService {
             TaskStatusRequest req
     ) {
         AccessService.ProjectAccess ctx =
-                access.require(projectId, userId);
+                access.requireStudent(projectId, userId);
 
         RevisionTask task =
-                access.task(
+                lockTaskForMutation(
                         projectId,
                         taskId
                 );
@@ -758,10 +970,10 @@ public class TaskService {
             Long taskId
     ) {
         AccessService.ProjectAccess ctx =
-                access.require(projectId, userId);
+                access.requireStudent(projectId, userId);
 
         RevisionTask task =
-                access.task(
+                lockTaskForMutation(
                         projectId,
                         taskId
                 );
@@ -906,7 +1118,9 @@ public class TaskService {
                                     : " (due "
                                         + task.getDueDate()
                                         + ")"
-                        )
+                        ),
+                "TASK",
+                task.getId()
         );
     }
 }

@@ -1,6 +1,8 @@
 
 package com.csit321g1.ana.aura.service;
 
+import com.csit321g1.ana.aura.exception.ForbiddenException;
+
 import com.csit321g1.ana.aura.dto.ProjectDtos.MemberRequest;
 import com.csit321g1.ana.aura.dto.ProjectDtos.ProjectRequest;
 import com.csit321g1.ana.aura.dto.ProjectDtos.ProjectResponse;
@@ -63,6 +65,13 @@ public class ProjectService {
     ) {
 
         User user = access.requireUser(userId);
+
+        if (!"student".equalsIgnoreCase(user.getRole())) {
+
+            throw new ForbiddenException(
+                    "Only student accounts can create academic projects."
+            );
+        }
 
         Project project = new Project();
 

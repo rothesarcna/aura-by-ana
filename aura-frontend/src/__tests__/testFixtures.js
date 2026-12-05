@@ -434,6 +434,9 @@ export function createTestFixtures() {
         recordedBy:
           TEST_USER.fullName,
 
+        recordedByUserId: TEST_USER.id,
+        recordedByRole: TEST_USER.role || "student",
+
         createdAt:
           feedback.date || date,
 

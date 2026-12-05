@@ -1,3 +1,5 @@
+import { filterSectionRecords, sectionRoute } from "../../utils/sectionNavigation";
+import { useSectionContext } from "../../components/common/SectionContextBar";
 
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -71,15 +73,21 @@ function ClarificationForm({ onCancel }) {
       data.members || []
     );
 
+  const { componentId, invalid } = useSectionContext();
+
   const components = (
     data.components || []
-  ).filter((item) => !item.archived);
+  ).filter(
+    (item) =>
+      !item.archived &&
+      (!componentId || sameId(item.id, componentId))
+  );
 
   const history =
     data.feedbackHistory || [];
 
   const [form, setForm] = useState({
-    componentId: "",
+    componentId,
     feedbackId: "",
     text: "",
   });
@@ -109,7 +117,24 @@ function ClarificationForm({ onCancel }) {
 
     if (saving) return;
 
-    if (!permissions.canRecordFeedback) {
+    if (invalid) {
+      setError(
+        "The selected project section is unavailable."
+      );
+      return;
+    }
+
+    if (
+      componentId &&
+      !sameId(form.componentId, componentId)
+    ) {
+      setError(
+        "This clarification must belong to the selected section."
+      );
+      return;
+    }
+
+    if (!permissions.canModifyWork) {
       setError(
         "You do not have permission to record clarification requests."
       );
@@ -165,7 +190,10 @@ function ClarificationForm({ onCancel }) {
 
       if (result.id) {
         navigate(
-          `/dashboard/feedback/details?id=${result.id}`
+          sectionRoute(
+            `/dashboard/feedback/details?id=${result.id}`,
+            componentId
+          )
         );
       } else {
         onCancel();
@@ -180,7 +208,7 @@ function ClarificationForm({ onCancel }) {
     }
   };
 
-  if (!permissions.canRecordFeedback) {
+  if (!permissions.canModifyWork) {
     return null;
   }
 
@@ -215,7 +243,7 @@ function ClarificationForm({ onCancel }) {
           <select
             value={form.componentId}
             required
-            disabled={saving}
+            disabled={saving || Boolean(componentId) || invalid}
             onChange={(event) =>
               setForm((previous) => ({
                 ...previous,
@@ -532,14 +560,17 @@ function TrackerContent() {
   const components =
     data.components || [];
 
-  const active = (
-    data.feedback || []
+  const { componentId } = useSectionContext();
+
+  const active = filterSectionRecords(
+    data.feedback || [],
+    componentId
   ).filter(
     (item) =>
       item.type === "clarification"
   );
 
-  const historical = history.filter(
+  const historical = filterSectionRecords(history, componentId).filter(
     (item) =>
       item.type === "clarification" &&
       item.status === "Superseded"
@@ -661,7 +692,7 @@ function TrackerContent() {
         to their original feedback.
       </p>
 
-      {permissions.canRecordFeedback &&
+      {permissions.canModifyWork &&
         !creating && (
           <div className="toolbar">
             <button

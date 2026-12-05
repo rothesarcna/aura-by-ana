@@ -22,6 +22,13 @@ import org.springframework.web.context.WebApplicationContext;
 
 import java.time.LocalDate;
 import java.util.UUID;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -41,6 +48,10 @@ class ProjectProgressApiTests {
     private MockMvc mvc;
     private MockHttpSession session;
     private long projectId;
+    private int taskSequence;
+
+    private final java.util.Map<Long, Long> submissionIds =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     private static final String PASSWORD =
             "ProgressTest123!";
@@ -58,6 +69,8 @@ class ProjectProgressApiTests {
                 .build();
 
         session = null;
+        taskSequence = 0;
+        submissionIds.clear();
 
         String suffix =
                 UUID.randomUUID().toString();
@@ -282,7 +295,7 @@ class ProjectProgressApiTests {
         return """
                 {
                     "componentId": %d,
-                    "title": "Revision task",
+                    "title": "%s",
                     "description": "Complete the required revision",
                     "status": "%s",
                     "priority": "Medium",
@@ -290,7 +303,7 @@ class ProjectProgressApiTests {
                 }
                 """.formatted(
                         componentId,
-                        taskStatus,
+                        nextTaskTitle(), taskStatus,
                         LocalDate.now().plusDays(7)
                 );
     }
@@ -340,9 +353,14 @@ class ProjectProgressApiTests {
                 """
                 {
                     "status": "%s",
-                    "note": "External adviser decision recorded for integration testing."
+                    "note": "External adviser decision recorded for integration testing.",
+                    "expectedSubmissionId": %d,
+                    "reviewerName": "External Academic Adviser"
                 }
-                """.formatted(componentStatus),
+                """.formatted(
+                        componentStatus,
+                        submissionIds.getOrDefault(componentId, 1L)
+                ),
                 expectedStatus
         );
     }
@@ -452,7 +470,7 @@ class ProjectProgressApiTests {
             int expectedStatus
     ) throws Exception {
 
-        return request(
+        String response = request(
                 post(
                         componentPath(componentId)
                                 + "/submissions"
@@ -465,6 +483,15 @@ class ProjectProgressApiTests {
                 """,
                 expectedStatus
         );
+
+        if (expectedStatus == 201) {
+            submissionIds.put(
+                    componentId,
+                    readId(response)
+            );
+        }
+
+        return response;
     }
 
     private void forceLegacyProgress(
@@ -1350,4 +1377,825 @@ class ProjectProgressApiTests {
 
         assertEquals(1, count.intValue());
     }
+
+    private String nextTaskTitle() {
+        taskSequence++;
+
+        return taskSequence == 1
+                ? "Revision task"
+                : "Revision task " + taskSequence;
+    }
+
+
+    // ==========================================
+    // SUBMISSION CONCURRENCY HELPERS
+    // ==========================================
+
+    private record ConcurrentResponse(
+            int status,
+            String body
+    ) {}
+
+    private ConcurrentResponse performConcurrentRequest(
+            MockHttpServletRequestBuilder builder,
+            String body
+    ) throws Exception {
+
+        builder.session(session);
+
+        if (body != null) {
+            builder.contentType(MediaType.APPLICATION_JSON);
+            builder.content(body);
+        }
+
+        var response = mvc.perform(
+                builder.with(csrf())
+        )
+        .andReturn()
+        .getResponse();
+
+        return new ConcurrentResponse(
+                response.getStatus(),
+                response.getContentAsString()
+        );
+    }
+
+    private List<ConcurrentResponse> runConcurrentWorkflow(
+            Callable<ConcurrentResponse> first,
+            Callable<ConcurrentResponse> second
+    ) throws Exception {
+
+        ExecutorService executor =
+                Executors.newFixedThreadPool(2);
+
+        CountDownLatch ready =
+                new CountDownLatch(2);
+
+        CountDownLatch start =
+                new CountDownLatch(1);
+
+        try {
+            Future<ConcurrentResponse> firstFuture =
+                    executor.submit(() -> {
+
+                        ready.countDown();
+
+                        if (!start.await(
+                                10,
+                                TimeUnit.SECONDS
+                        )) {
+                            throw new IllegalStateException(
+                                    "First request start timed out."
+                            );
+                        }
+
+                        return first.call();
+                    });
+
+            Future<ConcurrentResponse> secondFuture =
+                    executor.submit(() -> {
+
+                        ready.countDown();
+
+                        if (!start.await(
+                                10,
+                                TimeUnit.SECONDS
+                        )) {
+                            throw new IllegalStateException(
+                                    "Second request start timed out."
+                            );
+                        }
+
+                        return second.call();
+                    });
+
+            assertTrue(
+                    ready.await(10, TimeUnit.SECONDS),
+                    "Concurrent requests were not ready."
+            );
+
+            start.countDown();
+
+            return List.of(
+                    firstFuture.get(30, TimeUnit.SECONDS),
+                    secondFuture.get(30, TimeUnit.SECONDS)
+            );
+
+        } finally {
+
+            start.countDown();
+
+            executor.shutdownNow();
+
+            executor.awaitTermination(
+                    10,
+                    TimeUnit.SECONDS
+            );
+        }
+    }
+
+    private ConcurrentResponse concurrentSubmit(
+            long componentId,
+            String reference
+    ) throws Exception {
+
+        return performConcurrentRequest(
+                post(
+                        componentPath(componentId)
+                                + "/submissions"
+                ),
+                """
+                {
+                    "reference": "%s",
+                    "notes": "Concurrent submission test"
+                }
+                """.formatted(reference)
+        );
+    }
+
+    private ConcurrentResponse concurrentReview(
+            long componentId,
+            String reviewStatus
+    ) throws Exception {
+
+        assertNotNull(
+                submissionIds.get(componentId),
+                "Concurrent review requires a captured submission ID."
+        );
+
+        return performConcurrentRequest(
+                patch(
+                        componentPath(componentId)
+                                + "/status"
+                ),
+                """
+                {
+                    "status": "%s",
+                    "note": "External adviser review for concurrency testing.",
+                    "expectedSubmissionId": %d,
+                    "reviewerName": "External Academic Adviser"
+                }
+                """.formatted(
+                        reviewStatus,
+                        submissionIds.get(componentId)
+                )
+        );
+    }
+
+    private ConcurrentResponse concurrentReopenTask(
+            long taskId
+    ) throws Exception {
+
+        return performConcurrentRequest(
+                patch(taskPath(taskId) + "/status"),
+                """
+                {
+                    "status": "To Do"
+                }
+                """
+        );
+    }
+
+    private void assertOneSuccessOneRejected(
+            List<ConcurrentResponse> responses,
+            int successStatus
+    ) {
+
+        long successful = responses.stream()
+                .filter(r -> r.status() == successStatus)
+                .count();
+
+        long rejected = responses.stream()
+                .filter(r -> r.status() == 400)
+                .count();
+
+        assertEquals(
+                1L,
+                successful,
+                responses.toString()
+        );
+
+        assertEquals(
+                1L,
+                rejected,
+                responses.toString()
+        );
+    }
+
+    private void assertSubmissionVersions(
+            int expectedCount,
+            String latestStatus
+    ) throws Exception {
+
+        String response = request(
+                get(projectPath() + "/submissions"),
+                null,
+                200
+        );
+
+        List<Integer> versions = JsonPath.read(
+                response,
+                "$[*].version"
+        );
+
+        assertEquals(
+                expectedCount,
+                versions.size()
+        );
+
+        assertEquals(
+                java.util.stream.IntStream
+                        .rangeClosed(1, expectedCount)
+                        .boxed()
+                        .toList(),
+                versions.stream()
+                        .sorted()
+                        .toList()
+        );
+
+        List<String> latestStatuses = JsonPath.read(
+                response,
+                "$[?(@.version == "
+                        + expectedCount
+                        + ")].status"
+        );
+
+        assertEquals(
+                List.of(latestStatus),
+                latestStatuses
+        );
+    }
+
+    private void assertConcurrentSectionStatus(
+            long componentId,
+            String expectedStatus
+    ) throws Exception {
+
+        String actualStatus = JsonPath.read(
+                getComponent(componentId),
+                "$.status"
+        );
+
+        assertEquals(
+                expectedStatus,
+                actualStatus
+        );
+    }
+
+    // ==========================================
+    // SC01 - CONCURRENT INITIAL SUBMISSIONS
+    // ==========================================
+
+    @Test
+    void concurrentInitialSubmissionsCreateOnlyOneVersion()
+            throws Exception {
+
+        long component = createComponent(
+                "Concurrent initial submission"
+        );
+
+        List<ConcurrentResponse> responses =
+                runConcurrentWorkflow(
+                        () -> concurrentSubmit(
+                                component,
+                                "https://example.com/initial-a"
+                        ),
+                        () -> concurrentSubmit(
+                                component,
+                                "https://example.com/initial-b"
+                        )
+                );
+
+        assertOneSuccessOneRejected(
+                responses,
+                201
+        );
+
+        assertConcurrentSectionStatus(
+                component,
+                "Submitted"
+        );
+
+        assertSubmissionVersions(
+                1,
+                "Submitted"
+        );
+    }
+
+    // ==========================================
+    // SC02 - CONCURRENT RESUBMISSIONS
+    // ==========================================
+
+    @Test
+    void concurrentResubmissionsCreateOnlyOneNewVersion()
+            throws Exception {
+
+        long component = createComponent(
+                "Concurrent resubmission"
+        );
+
+        submit(component, 201);
+
+        changeComponentStatus(
+                component,
+                "For Revision",
+                200
+        );
+
+        long task = createTask(
+                component,
+                "To Do"
+        );
+
+        changeTaskStatus(
+                task,
+                "Done",
+                200
+        );
+
+        List<ConcurrentResponse> responses =
+                runConcurrentWorkflow(
+                        () -> concurrentSubmit(
+                                component,
+                                "https://example.com/revision-a"
+                        ),
+                        () -> concurrentSubmit(
+                                component,
+                                "https://example.com/revision-b"
+                        )
+                );
+
+        assertOneSuccessOneRejected(
+                responses,
+                201
+        );
+
+        assertConcurrentSectionStatus(
+                component,
+                "Resubmitted"
+        );
+
+        assertSubmissionVersions(
+                2,
+                "Resubmitted"
+        );
+
+        assertProgress(
+                component,
+                100,
+                1,
+                1,
+                0
+        );
+    }
+
+    // ==========================================
+    // SC03 - APPROVAL VS TASK CREATION
+    // ==========================================
+
+    @Test
+    void approvalAndTaskCreationCannotConflict()
+            throws Exception {
+
+        long component = createComponent(
+                "Approval versus task creation"
+        );
+
+        submit(component, 201);
+
+        String newTask = taskBody(
+                component,
+                "To Do"
+        );
+
+        List<ConcurrentResponse> responses =
+                runConcurrentWorkflow(
+                        () -> concurrentReview(
+                                component,
+                                "Approved"
+                        ),
+                        () -> performConcurrentRequest(
+                                post(projectPath() + "/tasks"),
+                                newTask
+                        )
+                );
+
+        int approvalStatus =
+                responses.get(0).status();
+
+        int creationStatus =
+                responses.get(1).status();
+
+        if (approvalStatus == 200) {
+
+            assertEquals(400, creationStatus);
+
+            assertConcurrentSectionStatus(
+                    component,
+                    "Approved"
+            );
+
+            assertSubmissionVersions(
+                    1,
+                    "Approved"
+            );
+
+            assertProgress(
+                    component,
+                    100,
+                    0,
+                    0,
+                    0
+            );
+
+        } else {
+
+            assertEquals(400, approvalStatus);
+            assertEquals(201, creationStatus);
+
+            assertConcurrentSectionStatus(
+                    component,
+                    "Submitted"
+            );
+
+            assertSubmissionVersions(
+                    1,
+                    "Submitted"
+            );
+
+            assertProgress(
+                    component,
+                    0,
+                    1,
+                    0,
+                    1
+            );
+        }
+    }
+
+    // ==========================================
+    // SC04 - APPROVAL VS TASK REOPENING
+    // ==========================================
+
+    @Test
+    void approvalAndTaskReopeningCannotConflict()
+            throws Exception {
+
+        long component = createComponent(
+                "Approval versus reopening"
+        );
+
+        long task = createTask(
+                component,
+                "To Do"
+        );
+
+        changeTaskStatus(
+                task,
+                "Done",
+                200
+        );
+
+        submit(component, 201);
+
+        List<ConcurrentResponse> responses =
+                runConcurrentWorkflow(
+                        () -> concurrentReview(
+                                component,
+                                "Approved"
+                        ),
+                        () -> concurrentReopenTask(task)
+                );
+
+        assertOneSuccessOneRejected(
+                responses,
+                200
+        );
+
+        if (responses.get(0).status() == 200) {
+
+            assertConcurrentSectionStatus(
+                    component,
+                    "Approved"
+            );
+
+            assertSubmissionVersions(
+                    1,
+                    "Approved"
+            );
+
+            assertProgress(
+                    component,
+                    100,
+                    1,
+                    1,
+                    0
+            );
+
+        } else {
+
+            assertConcurrentSectionStatus(
+                    component,
+                    "Submitted"
+            );
+
+            assertSubmissionVersions(
+                    1,
+                    "Submitted"
+            );
+
+            assertProgress(
+                    component,
+                    0,
+                    1,
+                    0,
+                    1
+            );
+        }
+    }
+
+    // ==========================================
+    // SC05 - RESUBMISSION VS TASK REOPENING
+    // ==========================================
+
+    @Test
+    void resubmissionAndTaskReopeningRemainConsistent()
+            throws Exception {
+
+        long component = createComponent(
+                "Resubmission versus reopening"
+        );
+
+        submit(component, 201);
+
+        changeComponentStatus(
+                component,
+                "For Revision",
+                200
+        );
+
+        long task = createTask(
+                component,
+                "To Do"
+        );
+
+        changeTaskStatus(
+                task,
+                "Done",
+                200
+        );
+
+        List<ConcurrentResponse> responses =
+                runConcurrentWorkflow(
+                        () -> concurrentSubmit(
+                                component,
+                                "https://example.com/revised"
+                        ),
+                        () -> concurrentReopenTask(task)
+                );
+
+        int submissionStatus =
+                responses.get(0).status();
+
+        int reopeningStatus =
+                responses.get(1).status();
+
+        assertEquals(
+                200,
+                reopeningStatus,
+                responses.toString()
+        );
+
+        if (submissionStatus == 201) {
+
+            // Resubmission committed first.
+            // Reopening afterward is permitted.
+
+            assertConcurrentSectionStatus(
+                    component,
+                    "Resubmitted"
+            );
+
+            assertSubmissionVersions(
+                    2,
+                    "Resubmitted"
+            );
+
+        } else {
+
+            // Reopening committed first.
+            // Resubmission must be rejected.
+
+            assertEquals(400, submissionStatus);
+
+            assertConcurrentSectionStatus(
+                    component,
+                    "For Revision"
+            );
+
+            assertSubmissionVersions(
+                    1,
+                    "For Revision"
+            );
+        }
+
+        assertProgress(
+                component,
+                0,
+                1,
+                0,
+                1
+        );
+    }
+
+    // ==========================================
+    // SC06 - CONFLICTING REVIEW DECISIONS
+    // ==========================================
+
+    @Test
+    void concurrentConflictingReviewsRemainConsistent()
+            throws Exception {
+
+        long component = createComponent(
+                "Conflicting review decisions"
+        );
+
+        submit(component, 201);
+
+        List<ConcurrentResponse> responses =
+                runConcurrentWorkflow(
+                        () -> concurrentReview(
+                                component,
+                                "Approved"
+                        ),
+                        () -> concurrentReview(
+                                component,
+                                "For Revision"
+                        )
+                );
+
+        assertOneSuccessOneRejected(
+                responses,
+                200
+        );
+
+        String expectedStatus =
+                responses.get(0).status() == 200
+                        ? "Approved"
+                        : "For Revision";
+
+        assertConcurrentSectionStatus(
+                component,
+                expectedStatus
+        );
+
+        assertSubmissionVersions(
+                1,
+                expectedStatus
+        );
+    }
+
+    // ==========================================
+    // SC07 - SUBMISSION VS METADATA UPDATE
+    // ==========================================
+
+    @Test
+    void submissionAndMetadataUpdatePreserveBothChanges()
+            throws Exception {
+
+        long component = createComponent(
+                "Original section name"
+        );
+
+        String metadata = componentBody(
+                "Updated section name",
+                0
+        );
+
+        List<ConcurrentResponse> responses =
+                runConcurrentWorkflow(
+                        () -> concurrentSubmit(
+                                component,
+                                "https://example.com/metadata-test"
+                        ),
+                        () -> performConcurrentRequest(
+                                put(componentPath(component)),
+                                metadata
+                        )
+                );
+
+        assertEquals(
+                201,
+                responses.get(0).status(),
+                responses.toString()
+        );
+
+        assertEquals(
+                200,
+                responses.get(1).status(),
+                responses.toString()
+        );
+
+        assertConcurrentSectionStatus(
+                component,
+                "Submitted"
+        );
+
+        String actualName = JsonPath.read(
+                getComponent(component),
+                "$.name"
+        );
+
+        assertEquals(
+                "Updated section name",
+                actualName
+        );
+
+        assertSubmissionVersions(
+                1,
+                "Submitted"
+        );
+    }
+
+    // ==========================================
+    // SC08 - SUBMISSION VS SECTION ARCHIVAL
+    // ==========================================
+
+    @Test
+    void submissionAndSectionArchivalRemainConsistent()
+            throws Exception {
+
+        long component = createComponent(
+                "Submission versus archival"
+        );
+
+        List<ConcurrentResponse> responses =
+                runConcurrentWorkflow(
+                        () -> concurrentSubmit(
+                                component,
+                                "https://example.com/archive-test"
+                        ),
+                        () -> performConcurrentRequest(
+                                delete(componentPath(component)),
+                                null
+                        )
+                );
+
+        int submissionStatus =
+                responses.get(0).status();
+
+        int archiveStatus =
+                responses.get(1).status();
+
+        assertEquals(
+                200,
+                archiveStatus,
+                responses.toString()
+        );
+
+        assertTrue(
+                components.findById(component)
+                        .orElseThrow()
+                        .isArchived()
+        );
+
+        request(
+                get(componentPath(component)),
+                null,
+                404
+        );
+
+        if (submissionStatus == 201) {
+
+            assertSubmissionVersions(
+                    1,
+                    "Submitted"
+            );
+
+        } else {
+
+            assertEquals(
+                    404,
+                    submissionStatus,
+                    responses.toString()
+            );
+
+            String response = request(
+                    get(projectPath() + "/submissions"),
+                    null,
+                    200
+            );
+
+            Number count = JsonPath.read(
+                    response,
+                    "$.length()"
+            );
+
+            assertEquals(
+                    0,
+                    count.intValue()
+            );
+        }
+    }
+
 }

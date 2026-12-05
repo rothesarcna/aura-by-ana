@@ -4,10 +4,12 @@ package com.csit321g1.ana.aura.dto;
 import com.csit321g1.ana.aura.model.ComponentType;
 import com.csit321g1.ana.aura.model.WorkStatus;
 import com.fasterxml.jackson.annotation.JsonAlias;
+
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
 import java.time.Instant;
@@ -21,10 +23,8 @@ public final class ComponentDtos {
     /**
      * Section creation and metadata update request.
      *
-     * Progress is retained for backward compatibility
-     * but is no longer used to determine completion.
-     *
-     * Section progress is calculated from active tasks.
+     * Progress is retained for backward compatibility.
+     * Actual progress is calculated from active tasks.
      */
     public record ComponentRequest(
 
@@ -54,8 +54,14 @@ public final class ComponentDtos {
     }
 
     /**
-     * Workflow status remains separate from
-     * automatic task completion progress.
+     * Submission review request.
+     *
+     * The expected submission ID identifies the
+     * submission version being reviewed.
+     *
+     * Reviewer name applies to external decisions.
+     * Registered adviser identity is determined
+     * from the authenticated account.
      */
     public record StatusChangeRequest(
 
@@ -63,9 +69,18 @@ public final class ComponentDtos {
             WorkStatus status,
 
             @Size(max = 1000)
-            String note
+            String note,
+
+            @NotNull
+            @Positive
+            Long expectedSubmissionId,
+
+            @Size(max = 150)
+            String reviewerName
 
     ) {
+
+
     }
 
     /**
@@ -104,7 +119,6 @@ public final class ComponentDtos {
 
             Instant updatedAt,
 
-            // Automatic progress statistics.
             int totalTaskCount,
 
             int completedTaskCount,

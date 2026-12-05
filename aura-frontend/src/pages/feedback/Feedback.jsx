@@ -1,3 +1,5 @@
+import { filterSectionRecords, sectionRoute } from "../../utils/sectionNavigation";
+import { useSectionContext } from "../../components/common/SectionContextBar";
 
 import { useState } from "react";
 
@@ -35,6 +37,10 @@ import {
 
 import { projectApi } from "../../services/projectApi";
 
+import {
+  getReviewSourceLabel,
+} from "../../utils/submissionLifecycle";
+
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -53,6 +59,7 @@ import {
 } from "lucide-react";
 
 import ClarificationTracker from "./ClarificationTracker";
+import NextActionSuggestions from "./NextActionSuggestions";
 
 import "./FeedbackAssistant.css";
 
@@ -201,7 +208,7 @@ function FeedbackList({ items }) {
         return (
           <Link
             key={feedback.id}
-            to={`/dashboard/feedback/details?id=${feedback.id}`}
+            to={sectionRoute(`/dashboard/feedback/details?id=${feedback.id}`, feedback.componentId)}
             className="feedback-row"
           >
             <div className="fb-top">
@@ -302,9 +309,15 @@ function AddFeedback() {
   const requestedComponent =
     params.get("componentId");
 
+  const {
+    componentId: scopedComponentId,
+    invalid: invalidSection,
+  } = useSectionContext();
+
   const initialComponent =
     (data.components || []).find(
       (component) =>
+        !component.archived &&
         sameId(
           component.id,
           requestedComponent
@@ -315,7 +328,7 @@ function AddFeedback() {
     componentId:
       initialComponent?.id || "",
     type: "feedback",
-    givenBy: data.project?.adviser || "",
+    givenBy: permissions.isAdviser ? user?.fullName || "" : data.project?.adviser || "",
     text: "",
   });
 
@@ -327,7 +340,14 @@ function AddFeedback() {
   } = useMutation();
 
   const components =
-    data.components || [];
+    (data.components || []).filter(
+      (component) =>
+        !component.archived &&
+        (
+          !scopedComponentId ||
+          sameId(component.id, scopedComponentId)
+        )
+    );
 
   const set = (key) => (event) => {
     const value = event.target.value;
@@ -342,6 +362,12 @@ function AddFeedback() {
 
   const submit = async (event) => {
     event.preventDefault();
+
+    if (invalidSection) {
+      return setError(
+        "The selected project section is unavailable."
+      );
+    }
 
     if (!permissions.canRecordFeedback) {
       return setError(
@@ -371,16 +397,19 @@ function AddFeedback() {
     const result = await execute(() =>
       actions.addFeedback({
         ...form,
-        givenBy: form.givenBy.trim(),
+        givenBy: permissions.isAdviser || form.type === "clarification" ? user?.fullName || "" : form.givenBy.trim(),
         text: form.text.trim(),
       })
     );
 
     if (successful(result)) {
       navigate(
-        result?.id
-          ? `/dashboard/feedback/details?id=${result.id}`
-          : "/dashboard/feedback/all"
+        sectionRoute(
+          result?.id
+            ? `/dashboard/feedback/details?id=${result.id}`
+            : "/dashboard/feedback/all",
+          scopedComponentId
+        )
       );
     }
   };
@@ -422,7 +451,7 @@ function AddFeedback() {
           <select
             value={form.componentId}
             onChange={set("componentId")}
-            disabled={saving}
+            disabled={saving || Boolean(scopedComponentId)}
             required
           >
             <option value="">
@@ -465,9 +494,11 @@ function AddFeedback() {
               Feedback received
             </option>
 
-            <option value="clarification">
-              Clarification request
-            </option>
+            {permissions.canModifyWork && (
+              <option value="clarification">
+                Clarification request
+              </option>
+            )}
           </select>
         </label>
 
@@ -477,9 +508,10 @@ function AddFeedback() {
             : "Given by"}
 
           <input
-            value={form.givenBy}
+            value={permissions.isAdviser || form.type === "clarification" ? user?.fullName || "" : form.givenBy}
             onChange={set("givenBy")}
             disabled={saving}
+            readOnly={permissions.isAdviser || form.type === "clarification"}
           />
         </label>
 
@@ -499,7 +531,10 @@ function AddFeedback() {
         <div className="btn-row">
           <Link
             className="btn ghost"
-            to="/dashboard/feedback/all"
+            to={sectionRoute(
+              "/dashboard/feedback/all",
+              scopedComponentId
+            )}
           >
             Cancel
           </Link>
@@ -546,6 +581,8 @@ function NextActions({
   const [form, setForm] =
     useState(initialForm);
 
+  const [creationMode, setCreationMode] = useState("");
+  const [aiBusy, setAiBusy] = useState(false);
   const [busyTask, setBusyTask] =
     useState(null);
 
@@ -716,7 +753,7 @@ function NextActions({
           text={
             readOnly
               ? "No actions are linked to this feedback history."
-              : "Turn this feedback into specific, trackable revision tasks."
+              : "Create revision tasks from this feedback using AI suggestions or manual entry."
           }
         />
       )}
@@ -790,7 +827,7 @@ function NextActions({
                 aria-label={`Status for ${task.title}`}
                 value={task.status}
                 disabled={
-                  saving ||
+                  saving || aiBusy ||
                   busyTask !== null
                 }
                 onChange={(event) =>
@@ -827,7 +864,7 @@ function NextActions({
                   type="button"
                   className="btn ghost small danger"
                   disabled={
-                    saving ||
+                    saving || aiBusy ||
                     busyTask !== null
                   }
                   onClick={() =>
@@ -850,12 +887,50 @@ function NextActions({
         )}
 
       {canCreate && (
+        <div className="btn-row aura-action-switch">
+          {feedback.type === "feedback" && (
+            <button type="button" className="btn ghost"
+              aria-expanded={creationMode !== "manual"}
+              disabled={saving || aiBusy || busyTask !== null}
+              onClick={() => setCreationMode("")}>
+              AI suggestions
+            </button>
+          )}
+          <button type="button" className="btn ghost"
+            aria-expanded={creationMode === "manual"}
+            disabled={saving || aiBusy || busyTask !== null}
+            onClick={() => setCreationMode(mode => mode === "manual" ? "" : "manual")}>
+            Create manually
+          </button>
+        </div>
+      )}
+
+      {canCreate && feedback.type === "feedback" && creationMode !== "manual" && (
+        <NextActionSuggestions
+          key={`${data.project?.id}-${feedback.id}`}
+          projectId={data.project?.id}
+          feedback={feedback}
+          existingTasks={(data.tasks || []).filter(
+            (task) =>
+              sameId(
+                task.componentId,
+                feedback.componentId
+              )
+          )}
+          permissions={permissions}
+          actions={actions}
+          disabled={saving || busyTask !== null}
+          onBusyChange={setAiBusy}
+        />
+      )}
+
+      {canCreate && creationMode === "manual" && (
         <form
-          className="form row"
+          className="form aura-action-form"
           onSubmit={add}
         >
           <label className="full">
-            New action *
+            Manual action *
 
             <input
               value={form.title}
@@ -966,25 +1041,25 @@ function NextActions({
             >
               {saving
                 ? "Saving..."
-                : "Add action"}
+                : "Add manual action"}
             </button>
 
             <Link
               className="btn ghost"
-              to="/dashboard/team/tasks"
+              to={sectionRoute("/dashboard/team/tasks", feedback.componentId)}
             >
-              View all next actions
+              View section tasks
             </Link>
           </div>
         </form>
       )}
 
-      {!canCreate && tasks.length > 0 && (
+      {(canCreate && creationMode !== "manual" || !canCreate && tasks.length > 0) && (
         <Link
           className="btn ghost small"
-          to="/dashboard/team/tasks"
+          to={sectionRoute("/dashboard/team/tasks", feedback.componentId)}
         >
-          View all next actions
+          View section tasks
         </Link>
       )}
     </Card>
@@ -1206,7 +1281,7 @@ function ReviseFeedback({
   } = useMutation();
 
   if (
-    !permissions.canRecordFeedback ||
+    !permissions.canReviseFeedback(feedback) ||
     feedback.status === "Superseded"
   ) {
     return null;
@@ -1349,7 +1424,7 @@ function FlagUnclear({ feedback }) {
   } = useMutation();
 
   if (
-    !permissions.canRecordFeedback ||
+    !permissions.canRequestClarification ||
     feedback.status === "Superseded"
   ) {
     return null;
@@ -1941,6 +2016,48 @@ function Assistant() {
    FEEDBACK DETAILS CONTENT
 ========================================== */
 
+function FeedbackSubmissionOrigin({ feedback }) {
+  const submissionId = feedback.sourceSubmissionId;
+
+  const version = Number(
+    feedback.sourceSubmissionVersion
+  );
+
+  if (
+    feedback.type === "clarification" ||
+    !submissionId ||
+    !Number.isInteger(version) ||
+    version < 1
+  ) {
+    return null;
+  }
+
+  const source = feedback.sourceReviewSource;
+
+  const sourceLabel =
+    source === "REGISTERED_ADVISER" ||
+    source === "EXTERNAL_ADVISER"
+      ? getReviewSourceLabel(source)
+      : "Academic submission review";
+
+  return (
+    <div className="alert">
+      <strong>
+        Submission version {version}
+      </strong>
+
+      <p className="muted">
+        {sourceLabel}
+      </p>
+
+      <small className="muted">
+        This feedback originated from a formal
+        submission review.
+      </small>
+    </div>
+  );
+}
+
 function FeedbackDetailsContent({
   feedback,
   versions,
@@ -2081,10 +2198,21 @@ function FeedbackDetailsContent({
       <div className="toolbar">
         <Link
           className="btn ghost"
-          to="/dashboard/feedback/all"
+          to={sectionRoute("/dashboard/feedback/all", new URLSearchParams(window.location.search).get("componentId"))}
         >
           Back to feedback
         </Link>
+
+        {feedback.componentId && (
+          <Link
+            className="btn ghost"
+            to={`/dashboard/components/details?id=${encodeURIComponent(
+              feedback.componentId
+            )}`}
+          >
+            Open project section
+          </Link>
+        )}
 
         <label>
           Feedback
@@ -2160,6 +2288,10 @@ function FeedbackDetailsContent({
           )}
         </div>
 
+        <FeedbackSubmissionOrigin
+          feedback={feedback}
+        />
+
         {superseded && (
           <div className="alert">
             This is a historical feedback version.
@@ -2201,7 +2333,7 @@ function FeedbackDetailsContent({
           {originalFeedback && (
             <Link
               className="btn ghost small"
-              to={`/dashboard/feedback/details?id=${originalFeedback.id}`}
+              to={sectionRoute(`/dashboard/feedback/details?id=${originalFeedback.id}`, feedback.componentId)}
             >
               View original feedback
             </Link>
@@ -2284,7 +2416,7 @@ function FeedbackDetailsContent({
             <Link
               key={item.id}
               className="list-row"
-              to={`/dashboard/feedback/details?id=${item.id}`}
+              to={sectionRoute(`/dashboard/feedback/details?id=${item.id}`, feedback.componentId)}
             >
               <span>{item.text}</span>
 
@@ -2295,6 +2427,12 @@ function FeedbackDetailsContent({
           ))}
         </Card>
       )}
+
+      <NextActions
+        feedback={feedback}
+        chainIds={chainIds}
+        readOnly={superseded}
+      />
 
       {versions.length > 1 && (
         <Card title="Version history">
@@ -2352,11 +2490,7 @@ function FeedbackDetailsContent({
         </Card>
       )}
 
-      <NextActions
-        feedback={feedback}
-        chainIds={chainIds}
-        readOnly={superseded}
-      />
+
 
       <ChangesMade
         feedback={feedback}
@@ -2377,6 +2511,11 @@ function FeedbackDetails() {
   const [params, setParams] =
     useSearchParams();
 
+  const {
+    componentId,
+    invalid,
+  } = useSectionContext();
+
   const requestedId =
     params.get("id");
 
@@ -2386,12 +2525,21 @@ function FeedbackDetails() {
   const history =
     data.feedbackHistory || [];
 
-  const feedback = requestedId
-    ? [...history, ...active].find(
-        (item) =>
-          sameId(item.id, requestedId)
-      )
-    : active[0];
+  const availableFeedback = filterSectionRecords(
+    [...history, ...active],
+    componentId
+  );
+
+  const feedback = invalid
+    ? null
+    : requestedId
+      ? availableFeedback.find(
+          (item) => sameId(item.id, requestedId)
+        )
+      : filterSectionRecords(
+          active,
+          componentId
+        )[0];
 
   if (!feedback) {
     return (
@@ -2406,7 +2554,7 @@ function FeedbackDetails() {
 
         <Link
           className="btn ghost"
-          to="/dashboard/feedback/all"
+          to={sectionRoute("/dashboard/feedback/all", new URLSearchParams(window.location.search).get("componentId"))}
         >
           Back to feedback
         </Link>
@@ -2422,11 +2570,14 @@ function FeedbackDetails() {
         feedback,
         history
       )}
-      onSelect={(id) =>
-        setParams({
-          id: String(id),
-        })
-      }
+      onSelect={(id) => {
+        const nextParams =
+          new URLSearchParams(params);
+
+        nextParams.set("id", String(id));
+
+        setParams(nextParams);
+      }}
     />
   );
 }
@@ -2445,8 +2596,12 @@ export default function Feedback({
 
   const permissions = usePermissions();
 
-  const feedback =
-    data.feedback || [];
+  const { componentId } = useSectionContext();
+
+  const feedback = filterSectionRecords(
+    data.feedback || [],
+    componentId
+  );
 
   const history =
     data.feedbackHistory || [];
@@ -2507,7 +2662,7 @@ export default function Feedback({
         <FormError message={error} />
 
         <AddFeedback
-          key={data.project?.id}
+          key={`${data.project?.id}-${componentId}`}
         />
       </>
     );
@@ -2591,7 +2746,7 @@ export default function Feedback({
         <div className="toolbar">
           <Link
             className="btn"
-            to="/dashboard/feedback/add"
+            to={sectionRoute("/dashboard/feedback/add", componentId)}
           >
             + Record feedback
           </Link>

@@ -139,6 +139,8 @@ const review = (overrides = {}) =>
     permissions: permissions(),
     status: "Approved",
     note: "External adviser approved the work.",
+    expectedSubmissionId: submission().id,
+    reviewerName: "External Academic Adviser",
     ...overrides,
   });
 
@@ -638,6 +640,7 @@ describe("submission review validation", () => {
           submission(1, "For Revision"),
           submission(2, "Resubmitted"),
         ],
+        expectedSubmissionId: submission(2).id,
       })
     ).toBeNull();
   });
@@ -743,6 +746,148 @@ describe("submission display helpers", () => {
       getSubmissionStatus(
         section("Approved")
       )
+    ).toBeNull();
+  });
+});
+
+/* ========================================
+   STRICT SUBMISSION REVIEW SECURITY
+======================================== */
+
+describe("strict submission review security", () => {
+  it.each([undefined, null, ""])(
+    "rejects missing submission ID: %s",
+    (expectedSubmissionId) => {
+      expect(
+        review({ expectedSubmissionId })
+      ).toBe("Select the submission being reviewed.");
+    }
+  );
+
+  it.each([
+    0,
+    -1,
+    1.5,
+    "abc",
+    "0",
+    "-1",
+    true,
+    [],
+    {},
+    Number.MAX_SAFE_INTEGER + 1,
+  ])(
+    "rejects invalid submission ID: %s",
+    (expectedSubmissionId) => {
+      expect(
+        review({ expectedSubmissionId })
+      ).toBe("Invalid expected submission ID.");
+    }
+  );
+
+  it("rejects a nonexistent submission ID", () => {
+    expect(
+      review({
+        expectedSubmissionId: "999999",
+      })
+    ).toContain("submission has changed");
+  });
+
+  it("rejects a submission from another section", () => {
+    const other = submission(2, "Submitted", {
+      componentId: "999",
+    });
+
+    expect(
+      review({
+        submissions: [submission(), other],
+        expectedSubmissionId: other.id,
+      })
+    ).toContain("submission has changed");
+  });
+
+  it("rejects an outdated submission version", () => {
+    const first = submission(1, "For Revision");
+    const latest = submission(2, "Resubmitted");
+
+    expect(
+      review({
+        component: section("Resubmitted"),
+        submissions: [first, latest],
+        expectedSubmissionId: first.id,
+      })
+    ).toContain("submission has changed");
+  });
+
+  it("accepts the current submission ID", () => {
+    expect(
+      review({
+        expectedSubmissionId: submission().id,
+      })
+    ).toBeNull();
+  });
+
+  it("accepts a numeric current submission ID", () => {
+    expect(
+      review({
+        expectedSubmissionId: Number(submission().id),
+      })
+    ).toBeNull();
+  });
+
+  it.each([undefined, null, "", "   "])(
+    "rejects missing external reviewer: %s",
+    (reviewerName) => {
+      expect(
+        review({ reviewerName })
+      ).toBe("Enter the external adviser name.");
+    }
+  );
+
+  it("rejects external reviewer names over 150 characters", () => {
+    expect(
+      review({
+        reviewerName: "A".repeat(151),
+      })
+    ).toBe(
+      "Reviewer name cannot exceed 150 characters."
+    );
+  });
+
+  it("accepts the maximum reviewer name length", () => {
+    expect(
+      review({
+        reviewerName: "A".repeat(150),
+      })
+    ).toBeNull();
+  });
+
+  it("accepts a registered adviser without an external name", () => {
+    expect(
+      review({
+        permissions: permissions(ADVISER, WITH_ADVISER),
+        reviewerName: null,
+      })
+    ).toBeNull();
+  });
+
+  it("rejects owner review when a registered adviser exists", () => {
+    expect(
+      review({
+        permissions: permissions(OWNER, WITH_ADVISER),
+      })
+    ).not.toBeNull();
+  });
+
+  it("accepts a review after targeting the latest version", () => {
+    const first = submission(1, "For Revision");
+    const latest = submission(2, "Resubmitted");
+
+    expect(
+      review({
+        component: section("Resubmitted"),
+        submissions: [first, latest],
+        expectedSubmissionId: latest.id,
+      })
     ).toBeNull();
   });
 });

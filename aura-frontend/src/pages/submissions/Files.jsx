@@ -1,3 +1,5 @@
+import { filterSectionRecords, sectionRoute } from "../../utils/sectionNavigation";
+import { useSectionContext } from "../../components/common/SectionContextBar";
 import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useProject } from "../../context/ProjectContext";
@@ -430,7 +432,18 @@ function FileRow({ f }) {
 function AddForm({ kind }) {
   const { data, actions } = useProject();
 
-  const [form, setForm] = useState({ ...EMPTY_FORM });
+  const {
+    componentId,
+    invalid,
+    section,
+  } = useSectionContext();
+
+  const newFileForm = () => ({
+    ...EMPTY_FORM,
+    componentId,
+  });
+
+  const [form, setForm] = useState(newFileForm);
   const [file, setFile] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -485,6 +498,11 @@ function AddForm({ kind }) {
 
     setError("");
 
+    if (invalid) {
+      setError("The selected project section is unavailable.");
+      return;
+    }
+
     const name = form.name.trim();
 
     if (!name || name.length > 255) {
@@ -513,7 +531,7 @@ function AddForm({ kind }) {
         name,
         url,
         file,
-        componentId: form.componentId,
+        componentId: componentId || form.componentId,
       });
 
       if (result === null || result === false) {
@@ -523,7 +541,7 @@ function AddForm({ kind }) {
         return;
       }
 
-      setForm({ ...EMPTY_FORM });
+      setForm(newFileForm());
       setFile(null);
 
       if (fileInput.current) {
@@ -617,22 +635,35 @@ function AddForm({ kind }) {
         <label>
           Connect to component
           <select
-            value={form.componentId}
-            disabled={busy}
+            value={componentId || form.componentId}
+            disabled={busy || Boolean(componentId) || invalid}
             onChange={(event) =>
               patch("componentId", event.target.value)
             }
           >
-            <SectionOptions
-              components={data.components}
-            />
+            {section ? (
+              <option value={componentId}>
+                {section.name}
+              </option>
+            ) : (
+              <SectionOptions
+                components={data.components}
+              />
+            )}
           </select>
+
+          {section && (
+            <small className="muted">
+              This resource will be connected to the
+              selected project section.
+            </small>
+          )}
         </label>
 
         <button
           className="btn"
           type="submit"
-          disabled={busy}
+          disabled={busy || invalid}
         >
           {busy
             ? kind === "file"
@@ -650,7 +681,12 @@ export default function Files({ view }) {
 
   const [query, setQuery] = useState("");
 
-  const files = data.files || [];
+    const { componentId } = useSectionContext();
+
+  const files = filterSectionRecords(
+    data.files || [],
+    componentId
+  );
   const components = data.components || [];
 
   const filtered = files.filter((file) => {
@@ -729,8 +765,10 @@ export default function Files({ view }) {
       },
     ].filter(
       (group) =>
-        group.key !== "unavailable" ||
-        group.items.length > 0
+        componentId
+          ? String(group.key) === String(componentId)
+          : group.key !== "unavailable" ||
+            group.items.length > 0
     );
 
     return (
@@ -772,7 +810,7 @@ export default function Files({ view }) {
 
       {permissions.canAccess && (
         <AddForm
-          key={`${data.project?.id}-${kind}`}
+          key={`${data.project?.id}-${kind}-${componentId}`}
           kind={kind}
         />
       )}

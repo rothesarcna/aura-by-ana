@@ -13,6 +13,30 @@ public final class NotificationDtos {
             boolean read,
             Instant createdAt,
             Long projectId,
-            String projectTitle) {
+            String projectTitle,
+            String targetType,
+            Long targetId) {
+
+        public NotificationResponse(
+                Long id,
+                String type,
+                String message,
+                boolean read,
+                Instant createdAt,
+                Long projectId,
+                String projectTitle
+        ) {
+            this(
+                    id,
+                    type,
+                    message,
+                    read,
+                    createdAt,
+                    projectId,
+                    projectTitle,
+                    null,
+                    null
+            );
+        }
     }
 }

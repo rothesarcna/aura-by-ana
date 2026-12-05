@@ -1,3 +1,6 @@
+import { Link } from "react-router-dom";
+import { filterSectionRecords } from "../../utils/sectionNavigation";
+import { useSectionContext } from "../../components/common/SectionContextBar";
 import { validateTaskCreation } from "../../utils/feedbackLifecycle";
 
 import { useEffect, useState } from "react";
@@ -19,6 +22,8 @@ import {
   TASK_STATUSES,
   getProjectPermissions,
 } from "../../utils/projectPermissions";
+
+import InstructorInvitations from "./InstructorInvitations";
 
 import { projectApi } from "../../services/projectApi";
 
@@ -547,7 +552,7 @@ function MemberCard({
       <div style={{ marginTop: 12 }}>
         <small className="muted">
           {member.openTaskCount || 0}
-          {" open tasks · "}
+          {" open tasks \u00b7 "}
           {member.ownedComponentCount || 0}
           {" owned sections"}
         </small>
@@ -569,14 +574,14 @@ function MemberCard({
           className="btn-row"
           style={{ marginTop: 16 }}
         >
-          <button
+          {member.accountRole !== "adviser" && <button
             type="button"
             className="btn ghost small"
             onClick={() => setMode("edit")}
             disabled={busy}
           >
             Edit role
-          </button>
+          </button>}
 
           {!member.registered && (
             <button
@@ -673,8 +678,15 @@ const initialTask = () => ({
 function AddTask({ permissions }) {
   const { data, actions } = useProject();
 
+  const { componentId, invalid } = useSectionContext();
+
+  const newTaskForm = () => ({
+    ...initialTask(),
+    componentId,
+  });
+
   const [form, setForm] = useState(
-    initialTask
+    newTaskForm
   );
 
   const {
@@ -692,6 +704,8 @@ function AddTask({ permissions }) {
 
   const components = lifecycleContext.components.filter(
     (component) =>
+      (!componentId ||
+        String(component.id) === String(componentId)) &&
       !validateTaskCreation({
         ...lifecycleContext,
         componentId: component.id,
@@ -735,6 +749,21 @@ function AddTask({ permissions }) {
 
   const submit = async (event) => {
     event.preventDefault();
+
+    if (invalid) {
+      return setError(
+        "The selected project section is unavailable."
+      );
+    }
+
+    if (
+      componentId &&
+      String(form.componentId) !== String(componentId)
+    ) {
+      return setError(
+        "This task must belong to the selected section."
+      );
+    }
 
     if (!form.title.trim()) {
       return setError(
@@ -781,7 +810,7 @@ function AddTask({ permissions }) {
     );
 
     if (ok) {
-      setForm(initialTask());
+      setForm(newTaskForm());
     }
   };
 
@@ -799,7 +828,11 @@ function AddTask({ permissions }) {
     >
       {components.length === 0 ? (
         <Empty
-          text="No eligible sections. Create a section that is not approved."
+          text={
+            componentId
+              ? "Tasks cannot be added to this section in its current status."
+              : "No eligible sections. Create a section that is not approved."
+          }
         />
       ) : (
         <form
@@ -847,7 +880,7 @@ function AddTask({ permissions }) {
             <select
               value={form.componentId}
               onChange={set("componentId")}
-              disabled={busy}
+              disabled={busy || Boolean(componentId) || invalid}
               required
             >
               <option value="">
@@ -886,7 +919,7 @@ function AddTask({ permissions }) {
                     value={item.id}
                   >
                     {item.text.length > 80
-                      ? `${item.text.slice(0, 80)}…`
+                      ? `${item.text.slice(0, 80)}...`
                       : item.text}
                   </option>
                 )
@@ -906,7 +939,7 @@ function AddTask({ permissions }) {
             >
               {permissions.isOwner && (
                 <option value="">
-                  — Unassigned —
+                  - Unassigned -
                 </option>
               )}
 
@@ -957,7 +990,7 @@ function AddTask({ permissions }) {
 
           <button
             className="btn"
-            type="submit" disabled={busy || !selectedComponent}
+            type="submit" disabled={busy || invalid || !selectedComponent}
           >
             {busy ? "Adding..." : "Add task"}
           </button>
@@ -1010,7 +1043,7 @@ function TaskRow({ task, permissions }) {
     permissions.canAssignOthers;
 
   const eligibleMembers =
-    permissions.registeredMembers;
+    permissions.assignableMembers;
 
   const hasCurrentAssignee =
     eligibleMembers.some(
@@ -1064,9 +1097,14 @@ function TaskRow({ task, permissions }) {
           )}
 
           {task.feedbackId && (
-            <small className="muted">
-              Feedback-linked task
-            </small>
+            <div>
+              <Link
+                className="muted"
+                to={`/dashboard/feedback/details?id=${encodeURIComponent(task.feedbackId)}&componentId=${encodeURIComponent(task.componentId)}`}
+              >
+                <small>View related feedback →</small>
+              </Link>
+            </div>
           )}
 
           {task.overdue && (
@@ -1117,7 +1155,7 @@ function TaskRow({ task, permissions }) {
               }
             >
               <option value="">
-                — Unassigned —
+                - Unassigned -
               </option>
 
               {task.assignee &&
@@ -1148,8 +1186,17 @@ function TaskRow({ task, permissions }) {
         </td>
 
         <td>
-          {task.componentName ||
-            compName(task.componentId)}
+          {component ? (
+            <Link
+              to={`/dashboard/components/details?id=${encodeURIComponent(component.id)}`}
+            >
+              {task.componentName ||
+                compName(task.componentId)}
+            </Link>
+          ) : (
+            task.componentName ||
+            compName(task.componentId)
+          )}
         </td>
 
         <td>
@@ -1168,7 +1215,7 @@ function TaskRow({ task, permissions }) {
           ) : (
             task.due
               ? formatDate(task.due)
-              : "—"
+              : "-"
           )}
         </td>
 
@@ -1206,7 +1253,7 @@ function TaskRow({ task, permissions }) {
               disabled={busy}
               onClick={remove}
             >
-              ✕
+              Delete
             </button>
           )}
         </td>
@@ -1629,9 +1676,9 @@ function TeamProgress({
 
               <small className="muted">
                 {member.openTaskCount || 0}
-                {" open · "}
+                {" open \u00b7 "}
                 {member.overdueTaskCount || 0}
-                {" overdue · "}
+                {" overdue \u00b7 "}
                 {member.ownedComponentCount || 0}
                 {" owned sections"}
               </small>
@@ -1693,12 +1740,12 @@ function TeamProgress({
 
           <small className="muted">
             {analytics.outstandingTasks || 0}
-            {" open task(s) · "}
+            {" open task(s) \u00b7 "}
             {analytics.unresolvedFeedback || 0}
             {" unresolved feedback"}
 
             {analytics.avgDaysToCompleteTask != null
-              ? ` · average ${analytics.avgDaysToCompleteTask} day(s) to finish a task`
+              ? ` \u00b7 average ${analytics.avgDaysToCompleteTask} day(s) to finish a task`
               : ""}
           </small>
         </Card>
@@ -1719,6 +1766,7 @@ export default function Team({ view }) {
     permissions: contextPermissions,
     remote,
     error,
+    actions,
   } = useProject();
 
   const {
@@ -1740,6 +1788,8 @@ export default function Team({ view }) {
     selectedProject?.id ||
     data.project?.id;
 
+  const { componentId } = useSectionContext();
+
   const [filters, setFilters] =
     useState({ ...EMPTY_FILTER });
 
@@ -1760,18 +1810,20 @@ export default function Team({ view }) {
   ======================================== */
 
   if (view === "members") {
+    const instructors = activeMembers.filter(member => member.accountRole === "adviser");
+    const students = activeMembers.filter(member => member.accountRole !== "adviser");
     return (
       <>
         {requestError}
 
         <div className="grid-3">
-          {activeMembers.length === 0 && (
+          {students.length === 0 && (
             <Card>
               <Empty text="No members yet." />
             </Card>
           )}
 
-          {activeMembers.map((member) => (
+          {students.map((member) => (
             <MemberCard
               key={`${projectId}-${member.id}`}
               member={member}
@@ -1779,6 +1831,20 @@ export default function Team({ view }) {
             />
           ))}
         </div>
+
+        <InstructorInvitations
+          key={`${projectId}-${user?.id}`}
+          projectId={projectId}
+          instructors={instructors}
+          canInvite={Boolean(remote && projectId && permissions.isOwner && user?.role === "student")}
+          onRefresh={() => actions.reload?.()}
+        />
+
+        {permissions.canManageMembers && instructors.length > 0 && (
+          <div className="grid-3">
+            {instructors.map(member => <MemberCard key={member.id} member={member} permissions={permissions} />)}
+          </div>
+        )}
 
         {permissions.canManageMembers ? (
           <AddMember key={projectId} />
@@ -1803,7 +1869,7 @@ export default function Team({ view }) {
       .trim()
       .toLowerCase();
 
-    const shownTasks = tasks
+    const shownTasks = filterSectionRecords(tasks, componentId)
       .filter(
         (task) =>
           (
@@ -1829,35 +1895,54 @@ export default function Team({ view }) {
             filters.to
           )
       )
-      .sort(
-        (a, b) =>
-          (b.urgency ?? 0) -
-          (a.urgency ?? 0)
-      );
+      .sort((a, b) => {
+        const doneA = a.status === "Done" ? 1 : 0;
+        const doneB = b.status === "Done" ? 1 : 0;
+
+        return (
+          doneA - doneB ||
+          (b.urgency ?? 0) - (a.urgency ?? 0) ||
+          (a.due || "9999-12-31").localeCompare(
+            b.due || "9999-12-31"
+          )
+        );
+      });
 
     return (
       <>
         {requestError}
 
-        <AddTask
-          key={projectId}
-          permissions={permissions}
-        />
+
 
         <FilterBar
           value={filters}
           onChange={setFilters}
           statuses={TASK_STATUSES}
-          members={activeMembers}
+          members={activeMembers.filter(
+            (member) =>
+              String(member.accountRole || "")
+                .toLowerCase() !== "adviser"
+          )}
           dateLabel="Due"
         />
 
-        <Card title="Assigned tasks">
-          {!permissions.isOwner && (
+        <Card title="Next Actions">
+          {permissions.isAdviser ? (
+            <p className="muted">
+              Monitor student revision tasks, deadlines
+              and completion status. Students are
+              responsible for carrying out their assigned work.
+            </p>
+          ) : !permissions.isOwner ? (
             <p className="muted">
               You can view all project tasks,
               but only update tasks assigned
               to your account.
+            </p>
+          ) : (
+            <p className="muted">
+              Assign revision tasks to registered students
+              and monitor the team's progress.
             </p>
           )}
 
@@ -1875,7 +1960,7 @@ export default function Team({ view }) {
                     <th>Task</th>
                     <th>Priority</th>
                     <th>Assigned to</th>
-                    <th>Component</th>
+                    <th>Project Section</th>
                     <th>Due</th>
                     <th>Status</th>
                     <th />
@@ -1895,6 +1980,13 @@ export default function Team({ view }) {
             </div>
           )}
         </Card>
+
+        {permissions.canCreateTask && (
+          <AddTask
+            key={projectId}
+            permissions={permissions}
+          />
+        )}
       </>
     );
   }

@@ -1,6 +1,8 @@
+
 package com.csit321g1.ana.aura.repository;
 
 import com.csit321g1.ana.aura.model.Feedback;
+
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
@@ -8,12 +10,42 @@ import java.util.List;
 import java.util.Optional;
 
 @Repository
-public interface FeedbackRepository extends JpaRepository<Feedback, Long> {
+public interface FeedbackRepository
+        extends JpaRepository<Feedback, Long> {
 
-    List<Feedback> findByProjectId(Long projectId);
+    // ==========================================
+    // PROJECT FEEDBACK
+    // ==========================================
 
-    Optional<Feedback> findByIdAndProjectId(Long id, Long projectId);
+    List<Feedback> findByProjectId(
+            Long projectId
+    );
 
-    /** The newer version that replaced this feedback, if any. */
-    Optional<Feedback> findFirstByPreviousFeedbackId(Long previousFeedbackId);
+    Optional<Feedback> findByIdAndProjectId(
+            Long id,
+            Long projectId
+    );
+
+    // ==========================================
+    // FEEDBACK VERSION HISTORY
+    // ==========================================
+
+    Optional<Feedback> findFirstByPreviousFeedbackId(
+            Long previousFeedbackId
+    );
+
+    // ==========================================
+    // SUBMISSION-GENERATED FEEDBACK
+    // ==========================================
+
+    List<Feedback>
+            findByProjectIdAndSourceSubmission_IdOrderByIdAsc(
+                    Long projectId,
+                    Long submissionId
+            );
+
+    boolean existsByProjectIdAndSourceSubmission_Id(
+            Long projectId,
+            Long submissionId
+    );
 }

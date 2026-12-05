@@ -686,50 +686,41 @@ class AuthenticationApiTests {
     // CLIENT CANNOT ASSIGN ADVISER ROLE
     // ==========================================
 
-    @Test
+        @Test
     void registrationCannotAssignRoleThroughRequestBody()
             throws Exception {
 
         String suffix = unique();
+        String email = suffix + "@school.edu.ph";
+        String studentId = "SEC-" + suffix;
 
         String body = """
                 {
                     "fullName": "Role Test",
-                    "studentId": "SEC-%s",
-                    "email": "%s@school.edu.ph",
+                    "studentId": "%s",
+                    "email": "%s",
                     "course": "BSIT",
                     "password": "%s",
                     "role": "adviser"
                 }
-                """.formatted(
-                suffix,
-                suffix,
-                PASSWORD
-        );
+                """.formatted(studentId, email, PASSWORD);
 
         CsrfSession csrf = csrfSession(null);
 
-        MvcResult result = mvc.perform(
-                        secured(
-                                post("/api/auth/register"),
-                                csrf
-                        )
-                                .contentType(
-                                        MediaType.APPLICATION_JSON
-                                )
+        mvc.perform(
+                        secured(post("/api/auth/register"), csrf)
+                                .contentType(MediaType.APPLICATION_JSON)
                                 .content(body)
                 )
-                .andExpect(status().isOk())
-                .andExpect(
-                        jsonPath("$.role")
-                                .value("student")
-                )
-                .andReturn();
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value(
+                        "Instructor registration code is required."
+                ));
 
-        User saved = users.findById(readId(result))
-                .orElseThrow();
-
-        assertEquals("student", saved.getRole());
+        assertFalse(users.existsByEmailIgnoreCase(email),
+                "Unauthorized instructor registration must not create an account.");
+        assertFalse(users.existsByStudentIdIgnoreCase(studentId),
+                "Rejected registration must not reserve the instructor ID.");
     }
 
     // ==========================================

@@ -229,11 +229,29 @@ export const mapFeedback = (f) => ({
 
   author: f.givenBy || f.recordedBy || "",
 
+  recordedBy: f.recordedBy || "",
+  recordedByUserId: sid(f.recordedByUserId),
+  recordedByRole: String(f.recordedByRole || "")
+    .trim()
+    .toLowerCase(),
+
   date: f.receivedOn || f.createdAt,
 
   text: f.text,
 
   version: f.version || 1,
+
+  sourceSubmissionId: sid(
+    f.sourceSubmissionId
+  ),
+
+  sourceSubmissionVersion:
+    f.sourceSubmissionVersion == null
+      ? null
+      : Number(f.sourceSubmissionVersion),
+
+  sourceReviewSource:
+    f.sourceReviewSource || null,
 
   // Server-calculated feedback lifecycle statistics.
   totalTaskCount: count(f.totalTaskCount),
@@ -480,6 +498,10 @@ export const mapNotification = (n) => ({
   projectId: sid(n.projectId),
 
   projectTitle: n.projectTitle || "",
+
+  targetType: n.targetType || null,
+
+  targetId: sid(n.targetId),
 });
 
 // ==========================================
@@ -778,7 +800,9 @@ export const projectApi = {
     projectId,
     id,
     status,
-    note
+    note,
+    expectedSubmissionId = null,
+    reviewerName = null
   ) =>
     data(
       api.patch(
@@ -786,6 +810,8 @@ export const projectApi = {
         {
           status,
           note,
+          expectedSubmissionId,
+          reviewerName,
         }
       )
     ).then(mapComponent),
@@ -980,6 +1006,16 @@ export const projectApi = {
   // ========================================
   // AI ASSISTANT
   // ========================================
+
+  suggestNextActions: (
+    projectId,
+    feedbackId
+  ) =>
+    data(
+      api.post(
+        `${P(projectId)}/assistant/feedback/${feedbackId}/next-actions`
+      )
+    ),
 
   askAssistant: (
     projectId,

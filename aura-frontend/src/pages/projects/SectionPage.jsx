@@ -1,3 +1,4 @@
+import SectionContextBar, { useSectionContext } from "../../components/common/SectionContextBar";
 import { lazy, Suspense } from "react";
 
 import {
@@ -10,10 +11,6 @@ import {
 import { findSection } from "../../config/navigation";
 import { useProject } from "../../context/ProjectContext";
 import { Card, Empty } from "../../components/ui";
-
-/* ==========================================
-   LAZY-LOADED WORKSPACE MODULES
-========================================== */
 
 const Overview = lazy(
   () => import("../dashboard/Overview")
@@ -63,10 +60,6 @@ const ProjectSettings = lazy(
   () => import("./ProjectSettings")
 );
 
-/* ==========================================
-   WORKSPACE PAGE REGISTRY
-========================================== */
-
 const PAGES = {
   overview: Overview,
   components: Components,
@@ -81,10 +74,6 @@ const PAGES = {
   help: Help,
   "project-settings": ProjectSettings,
 };
-
-/* ==========================================
-   PAGE LOADING STATE
-========================================== */
 
 function PageLoading() {
   return (
@@ -101,9 +90,30 @@ function PageLoading() {
   );
 }
 
-/* ==========================================
-   DASHBOARD ENTRY POINT
-========================================== */
+function AccessDenied({
+  title = "Access restricted",
+  message,
+}) {
+  return (
+    <Card title={title}>
+      <Empty text={message} />
+
+      <div
+        className="btn-row"
+        style={{
+          justifyContent: "center",
+        }}
+      >
+        <Link
+          className="btn"
+          to="/dashboard/overview"
+        >
+          Back to Overview
+        </Link>
+      </div>
+    </Card>
+  );
+}
 
 export function DashboardHome() {
   const { settings } = useProject();
@@ -119,27 +129,29 @@ export function DashboardHome() {
   );
 }
 
-/* ==========================================
-   WORKSPACE ROUTE
-========================================== */
-
 export default function SectionPage() {
   const {
     section: sid,
     view: vid,
   } = useParams();
 
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
 
   const {
     selectedProject,
+    permissions,
   } = useProject();
 
+  const sectionContext = useSectionContext();
+
+  const contextualView =
+    sid === "feedback" ||
+    (sid === "team" && vid === "tasks") ||
+    sid === "files" ||
+    (sid === "history" && vid === "timeline");
+
   const section = findSection(sid);
-
   const Page = PAGES[sid];
-
-  /* Invalid route */
 
   if (!section || !Page) {
     return (
@@ -150,8 +162,6 @@ export default function SectionPage() {
     );
   }
 
-  /* Project access requirement */
-
   if (
     section.scope === "project" &&
     !selectedProject
@@ -161,9 +171,9 @@ export default function SectionPage() {
         <Empty
           text={
             "This page belongs to a project. " +
-            "Open one from My Projects to see " +
-            "its sections, feedback, revisions, " +
-            "files, history and team."
+            "Open a project to access its sections, " +
+            "feedback, submissions, resources, " +
+            "history and team."
           }
         />
 
@@ -176,16 +186,30 @@ export default function SectionPage() {
           <Link
             className="btn"
             to="/dashboard/overview"
-            style={{ color: "#fff" }}
           >
-            Go to My Projects
+            Go to Projects
           </Link>
         </div>
       </Card>
     );
   }
 
-  /* Validate the selected view */
+  if (
+    sid === "project-settings" &&
+    !permissions?.canManageProject
+  ) {
+    return (
+      <AccessDenied
+        title="Project settings restricted"
+        message={
+          "Only the project leader can manage " +
+          "project settings. You can continue " +
+          "working through your available " +
+          "workspace modules."
+        }
+      />
+    );
+  }
 
   const hasViews =
     Array.isArray(section.views) &&
@@ -208,11 +232,12 @@ export default function SectionPage() {
     );
   }
 
-  /* Render the selected workspace module */
-
   return (
     <Suspense fallback={<PageLoading />}>
-      <div key={pathname}>
+            <div key={`${pathname}-${selectedProject?.id || ""}-${contextualView ? search : ""}`}>
+        {contextualView && <SectionContextBar />}
+
+        {!(contextualView && sectionContext.invalid) && (
         <Page
           view={
             hasViews
@@ -220,6 +245,7 @@ export default function SectionPage() {
               : undefined
           }
         />
+        )}
       </div>
     </Suspense>
   );

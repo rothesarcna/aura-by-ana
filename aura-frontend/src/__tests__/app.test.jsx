@@ -407,7 +407,11 @@ describe("project components", () => {
         "Chapter 4: Results"
       );
 
-    const row = component.closest("tr");
+    const row = screen.getByRole("article", {
+      name: "Chapter 4: Results",
+    });
+
+    expect(row).toContainElement(component);
 
     await ui.click(
       within(row).getByRole("button", {
@@ -631,7 +635,9 @@ describe("project components", () => {
         TEST_PROJECT_ID,
         component.id,
         "Approved",
-        "Test approval"
+        "Test approval",
+        submission.id,
+        "External Academic Adviser"
       )
     ).rejects.toThrow();
 
@@ -752,7 +758,10 @@ describe("project components", () => {
     const result = await projectApi.setComponentStatus(
       TEST_PROJECT_ID,
       component.id,
-      "Approved"
+      "Approved",
+      "External adviser confirmed all revisions.",
+      latest.id,
+      latest.reviewerName || "External Academic Adviser"
     );
 
     expect(result.progress).toBe(100);
@@ -817,6 +826,8 @@ describe("feedback and next actions", () => {
       })
     );
 
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Create manually" }));
+
     const actionInput =
       await screen.findByPlaceholderText(
         /Rewrite the research objectives/
@@ -858,7 +869,7 @@ describe("feedback and next actions", () => {
 
     await ui.click(
       screen.getByRole("button", {
-        name: "Add action",
+        name: "Add manual action",
       })
     );
 
@@ -976,15 +987,33 @@ describe("revision workflow", () => {
 
     reopen("/dashboard/revisions/for-revision");
 
-    for (const task of incompleteTasks) {
-      const checkbox = await screen.findByRole(
-        "checkbox",
-        {
-          name: `Complete ${task.title}`,
-        }
-      );
+    const revisionCard = await screen.findByRole("article", {
+      name: component.name,
+    });
 
-      await ui.click(checkbox);
+    await ui.click(
+      within(revisionCard).getByRole("link", {
+        name: "View next actions",
+      })
+    );
+
+    expect(window.location.pathname).toBe(
+      "/dashboard/team/tasks"
+    );
+
+    expect(
+      new URLSearchParams(window.location.search).get("componentId")
+    ).toBe(String(component.id));
+
+    for (const task of incompleteTasks) {
+      const status = await screen.findByRole("combobox", {
+        name: `Status for ${task.title}`,
+      });
+
+      expect(status).toBeEnabled();
+      expect(status).not.toHaveValue("Done");
+
+      await ui.selectOptions(status, "Done");
 
       await waitFor(() => {
         expect(
@@ -994,18 +1023,32 @@ describe("revision workflow", () => {
         ).toBe("Done");
 
         expect(
-          screen.getByRole("checkbox", {
-            name: `Complete ${task.title}`,
+          screen.getByRole("combobox", {
+            name: `Status for ${task.title}`,
           })
-        ).toBeChecked();
+        ).toHaveValue("Done");
       });
     }
 
+    reopen("/dashboard/revisions/for-revision");
+
+    const readyCard = await screen.findByRole("article", {
+      name: component.name,
+    });
+
     await ui.click(
-      await screen.findByRole("link", {
+      within(readyCard).getByRole("link", {
         name: "Resubmit work",
       })
     );
+
+    expect(window.location.pathname).toBe(
+      "/dashboard/components/details"
+    );
+
+    expect(
+      new URLSearchParams(window.location.search).get("id")
+    ).toBe(String(component.id));
 
     await ui.type(
       await screen.findByLabelText(
@@ -1059,10 +1102,56 @@ describe("revision workflow", () => {
 
     expect(tasks.length).toBeGreaterThan(0);
 
-    for (const task of tasks) {
+    const ui = userEvent.setup();
+
+    const card = await screen.findByRole("article", {
+      name: component.name,
+    });
+
+    await ui.click(
+      within(card).getByRole("link", {
+        name: component.name,
+      })
+    );
+
+    expect(window.location.pathname).toBe(
+      "/dashboard/components/details"
+    );
+
+    expect(
+      new URLSearchParams(window.location.search).get("id")
+    ).toBe(String(component.id));
+
+    await screen.findByRole("link", {
+      name: "Manage next actions",
+    });
+
+    const taskSection = document.getElementById("section-tasks");
+
+    expect(taskSection).toBeInTheDocument();
+
+    for (const task of tasks.filter(item => !item.archived)) {
       expect(
-        await screen.findByRole("checkbox", { name: `Complete ${task.title}` })
+        within(taskSection).getByText(task.title, {
+          selector: "strong",
+        })
       ).toBeInTheDocument();
+    }
+
+    const unrelatedTasks = server.tasks.filter(
+      task =>
+        task.projectId === TEST_PROJECT_ID &&
+        task.componentId !== component.id &&
+        !task.archived &&
+        !tasks.some(item => item.title === task.title)
+    );
+
+    for (const task of unrelatedTasks) {
+      expect(
+        within(taskSection).queryByText(task.title, {
+          selector: "strong",
+        })
+      ).not.toBeInTheDocument();
     }
   });
 });
@@ -1608,36 +1697,58 @@ describe("layout: header and sidebar", () => {
       name: /My Projects/,
     });
 
-    for (const heading of [
+    const sidebar = screen.getByRole("complementary", {
+      name: "Navigation",
+    });
+
+    const headings = Array.from(
+      sidebar.querySelectorAll(".nav-group")
+    ).map((element) => element.textContent.trim());
+
+    expect(headings).toEqual([
       "Main",
+      "Workspace",
       "Project Management",
-      "Feedback & Revisions",
-      "Project Delivery",
-      "Settings",
-    ]) {
-      expect(
-        screen.getAllByText(heading, {
-          selector: ".nav-group",
-        }).length
-      ).toBe(1);
+    ]);
+
+    const expectedLinks = [
+      ["Overview", "/dashboard/overview"],
+      ["Project Sections", "/dashboard/components/list"],
+      ["Next Actions", "/dashboard/team/tasks"],
+      ["Feedback", "/dashboard/feedback/all"],
+      ["Submissions", null],
+      ["Resources", null],
+      ["Activity & History", null],
+      ["Team Members", "/dashboard/team/members"],
+      ["Project Settings", "/dashboard/project-settings"],
+    ];
+
+    for (const [name, path] of expectedLinks) {
+      const link = within(sidebar).getByRole("link", {
+        name: new RegExp(`^${name}(?:\\s*\\d+)?$`, "i"),
+      });
+
+      expect(link).toBeInTheDocument();
+
+      if (path) {
+        expect(link).toHaveAttribute("href", path);
+      }
     }
 
-    for (const link of [
-      "Project Sections",
-      "Files & Links",
-      "Team Members",
+    for (const obsoleteLabel of [
       "Feedback Journal",
-      "Revision History",
       "Clarification Tracker",
-      "Next Actions",
-      "Submissions",
-      "Project Settings",
+      "Revision History",
+      "Files & Links",
+      "Submission Reviews",
+      "Revision Tasks",
     ]) {
       expect(
-        screen.getByRole("link", {
-          name: new RegExp(link),
+        within(sidebar).queryByRole("link", {
+          name: obsoleteLabel,
+          exact: true,
         })
-      ).toBeInTheDocument();
+      ).not.toBeInTheDocument();
     }
 
     expect(
@@ -1645,11 +1756,10 @@ describe("layout: header and sidebar", () => {
     ).toBeInTheDocument();
 
     expect(
-      screen.getByText(
-        /Progress: \d+%/
-      )
+      screen.getByText(/Progress: \d+%/)
     ).toBeInTheDocument();
   });
+
 
   it("every sidebar link points to a page that renders", async () => {
     const {

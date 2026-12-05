@@ -16,6 +16,10 @@ import com.csit321g1.ana.aura.model.WorkStatus;
 import com.csit321g1.ana.aura.repository.ProjectComponentRepository;
 import com.csit321g1.ana.aura.repository.SubmissionRepository;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
+import jakarta.persistence.PersistenceContext;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -37,6 +41,11 @@ public class ComponentService {
     private final SnapshotService snapshots;
     private final HistoryService history;
     private final NotificationService notifications;
+    private final SectionLockService sectionLocks;
+    private final FeedbackService feedbackService;
+
+    @PersistenceContext
+    private EntityManager entityManager;
 
     public ComponentService(
             ProjectComponentRepository components,
@@ -44,7 +53,9 @@ public class ComponentService {
             AccessService access,
             SnapshotService snapshots,
             HistoryService history,
-            NotificationService notifications
+            NotificationService notifications,
+            SectionLockService sectionLocks,
+            FeedbackService feedbackService
     ) {
         this.components = components;
         this.submissions = submissions;
@@ -52,6 +63,8 @@ public class ComponentService {
         this.snapshots = snapshots;
         this.history = history;
         this.notifications = notifications;
+        this.sectionLocks = sectionLocks;
+        this.feedbackService = feedbackService;
     }
 
     // ==========================================
@@ -65,7 +78,7 @@ public class ComponentService {
     ) {
 
         AccessService.ProjectAccess ctx =
-                access.require(projectId, userId);
+                access.requireStudent(projectId, userId);
 
         SubmissionLifecycle.requireInitialStatus(
                 req.status()
@@ -251,10 +264,10 @@ public class ComponentService {
     ) {
 
         AccessService.ProjectAccess ctx =
-                access.require(projectId, userId);
+                access.requireStudent(projectId, userId);
 
         ProjectComponent c =
-                access.component(
+                sectionLocks.lockActiveSection(
                         projectId,
                         componentId
                 );
@@ -393,7 +406,7 @@ public class ComponentService {
                 access.require(projectId, userId);
 
         ProjectComponent c =
-                access.component(
+                sectionLocks.lockActiveSection(
                         projectId,
                         componentId
                 );
@@ -410,11 +423,7 @@ public class ComponentService {
         ProjectSnapshot snap =
                 snapshots.load(ctx.project());
 
-        // Repeated status requests are idempotent.
-        if (before == after) {
 
-            return snap.toComponent(c);
-        }
 
         // ======================================
         // VERIFY REVIEW AUTHORITY
@@ -435,21 +444,14 @@ public class ComponentService {
                         projectHasAdviser
                 );
 
-        // ======================================
-        // VERIFY TASK COMPLETION
-        // ======================================
 
-        SubmissionLifecycle.requireCompletedTasks(
-                after,
-                snap.componentOpenTaskCount(componentId)
-        );
 
         // ======================================
         // REQUIRE ACTUAL SUBMISSION RECORD
         // ======================================
 
         List<Submission> versions =
-                submissions.findVersionHistory(
+                submissions.findVersionHistoryForUpdate(
                         componentId
                 );
 
@@ -464,6 +466,39 @@ public class ComponentService {
 
         Submission latest = versions.get(0);
 
+        entityManager.refresh(
+                latest,
+                LockModeType.PESSIMISTIC_WRITE
+        );
+
+        // ======================================
+        // VERIFY EXPECTED SUBMISSION ID
+        // ======================================
+
+        Long expectedSubmissionId =
+                req.expectedSubmissionId();
+
+        if (expectedSubmissionId == null
+                || expectedSubmissionId <= 0) {
+
+            throw new BadRequestException(
+                    "A valid expected submission ID is required."
+            );
+        }
+
+        if (!Objects.equals(
+                expectedSubmissionId,
+                latest.getId()
+        )) {
+
+            throw new BadRequestException(
+                    "This submission is no longer current. "
+                    + "Refresh the workspace and review "
+                    + "the latest submission before "
+                    + "recording a decision."
+            );
+        }
+
         if (latest.getStatus() != before) {
 
             throw new BadRequestException(
@@ -473,6 +508,8 @@ public class ComponentService {
                     + "before recording another decision."
             );
         }
+
+
 
         // ======================================
         // VALIDATE REVIEW NOTES
@@ -491,6 +528,42 @@ public class ComponentService {
         boolean externalReview =
                 SubmissionLifecycle.EXTERNAL_ADVISER
                         .equals(reviewSource);
+
+        // ======================================
+        // VALIDATE REVIEWER IDENTITY
+        // ======================================
+
+        String reviewerName;
+
+        if (externalReview) {
+
+            reviewerName = Text.clean(
+                    req.reviewerName()
+            );
+
+            if (reviewerName == null
+                    || reviewerName.isBlank()) {
+
+                throw new BadRequestException(
+                        "Enter the external adviser name."
+                );
+            }
+
+            if (reviewerName.length() > 150) {
+
+                throw new BadRequestException(
+                        "Reviewer name cannot exceed "
+                        + "150 characters."
+                );
+            }
+
+        } else {
+
+            // Registered adviser identity is always
+            // obtained from the authenticated account.
+            // Client-provided names cannot override it.
+            reviewerName = ctx.user().getFullName();
+        }
 
         // External decisions must be documented.
         if (externalReview
@@ -511,6 +584,27 @@ public class ComponentService {
             );
         }
 
+        if (after != WorkStatus.UNDER_REVIEW
+                && after != WorkStatus.FOR_REVISION
+                && after != WorkStatus.APPROVED) {
+
+            throw new BadRequestException(
+                    "Select a valid review decision."
+            );
+        }
+
+        // Valid repeated decisions do not mutate
+        // submissions, feedback or workflow history.
+        if (before == after) {
+
+            return snap.toComponent(c);
+        }
+
+        SubmissionLifecycle.requireCompletedTasks(
+                after,
+                sectionLocks.countUnfinishedTasks(c)
+        );
+
         // ======================================
         // PERSIST SUBMISSION REVIEW
         // ======================================
@@ -523,11 +617,7 @@ public class ComponentService {
 
         latest.setReviewSource(reviewSource);
 
-        latest.setReviewerName(
-                externalReview
-                        ? null
-                        : ctx.user().getFullName()
-        );
+        latest.setReviewerName(reviewerName);
 
         latest.setReviewNotes(note);
 
@@ -545,6 +635,24 @@ public class ComponentService {
         components.save(c);
 
         // ======================================
+        // RECORD REVISION INSTRUCTIONS
+        // ======================================
+
+        // Review instructions become actionable
+        // feedback in the existing Feedback Journal.
+        //
+        // The section lock and review transaction
+        // remain active during feedback creation.
+
+        if (after == WorkStatus.FOR_REVISION) {
+
+            feedbackService.createFromSubmissionReview(
+                    ctx,
+                    latest
+            );
+        }
+
+        // ======================================
         // RECORD WORKFLOW HISTORY
         // ======================================
 
@@ -552,6 +660,11 @@ public class ComponentService {
                 externalReview
                         ? "External adviser decision recorded by "
                         : "Registered adviser decision by ";
+
+        String reviewerAttribution =
+                externalReview
+                        ? ". External reviewer: " + reviewerName
+                        : "";
 
         history.entry(
                 ctx.project(),
@@ -568,6 +681,7 @@ public class ComponentService {
                         + "). "
                         + sourceLabel
                         + ctx.user().getFullName()
+                        + reviewerAttribution
                         + (
                                 note == null
                                         ? ""
@@ -592,7 +706,9 @@ public class ComponentService {
                 "\""
                         + c.getName()
                         + "\" is now "
-                        + after.getLabel()
+                        + after.getLabel(),
+                "SECTION",
+                c.getId()
         );
 
         return snapshots.load(ctx.project())
@@ -610,13 +726,12 @@ public class ComponentService {
     ) {
 
         AccessService.ProjectAccess ctx =
-                access.requireOwner(
-                        projectId,
-                        userId
-                );
+                access.requireStudent(projectId, userId);
+
+        access.requireOwner(ctx);
 
         ProjectComponent c =
-                access.component(
+                sectionLocks.lockActiveSection(
                         projectId,
                         componentId
                 );

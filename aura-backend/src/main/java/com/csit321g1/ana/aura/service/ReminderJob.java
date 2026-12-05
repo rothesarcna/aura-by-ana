@@ -169,7 +169,9 @@ public class ReminderJob {
                         assignee.getUser(),
                         project,
                         type,
-                        message
+                        message,
+                        "TASK",
+                        task.getId()
                 );
 
             } else {
@@ -182,7 +184,9 @@ public class ReminderJob {
                         project,
                         null,
                         type,
-                        message
+                        message,
+                        "TASK",
+                        task.getId()
                 );
             }
         }
@@ -236,7 +240,9 @@ public class ReminderJob {
                     project,
                     null,
                     type,
-                    message
+                    message,
+                    "SECTION",
+                    component.getId()
             );
         }
     }
@@ -296,7 +302,9 @@ public class ReminderJob {
                     project,
                     null,
                     "CLARIFICATION_PENDING",
-                    message
+                    message,
+                    "FEEDBACK",
+                    item.getId()
             );
         }
     }

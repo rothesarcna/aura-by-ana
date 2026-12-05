@@ -1,4 +1,3 @@
-
 package com.csit321g1.ana.aura.service;
 
 import com.csit321g1.ana.aura.dto.FeedbackDtos.FeedbackDetailResponse;
@@ -13,6 +12,7 @@ import com.csit321g1.ana.aura.dto.FeedbackDtos.VersionSummary;
 import com.csit321g1.ana.aura.dto.TaskDtos.TaskResponse;
 
 import com.csit321g1.ana.aura.exception.BadRequestException;
+import com.csit321g1.ana.aura.exception.ForbiddenException;
 
 import com.csit321g1.ana.aura.model.Feedback;
 import com.csit321g1.ana.aura.model.FeedbackReply;
@@ -21,12 +21,15 @@ import com.csit321g1.ana.aura.model.FeedbackType;
 import com.csit321g1.ana.aura.model.HistoryType;
 import com.csit321g1.ana.aura.model.ProjectComponent;
 import com.csit321g1.ana.aura.model.RevisionTask;
+import com.csit321g1.ana.aura.model.Submission;
+import com.csit321g1.ana.aura.model.WorkStatus;
 
 import com.csit321g1.ana.aura.repository.FeedbackReplyRepository;
 import com.csit321g1.ana.aura.repository.FeedbackRepository;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -137,25 +140,192 @@ public class FeedbackService {
             type = FeedbackType.CLARIFICATION;
         }
 
-        // Determine the recorded feedback author.
-
-        String givenBy = Text.clean(req.givenBy());
-
-        if (givenBy == null) {
-
-            boolean adviser =
-                    "adviser".equalsIgnoreCase(
-                            ctx.user().getRole()
-                    );
-
-            givenBy =
-                    adviser
-                    || type == FeedbackType.CLARIFICATION
-
-                            ? ctx.user().getFullName()
-
-                            : ctx.project().getAdviser();
+        // Official feedback and questions use the authenticated identity.
+        boolean instructor = "adviser".equalsIgnoreCase(ctx.user().getRole());
+        if (type == FeedbackType.CLARIFICATION && instructor) {
+            throw new ForbiddenException("Instructors respond to clarification questions using replies.");
         }
+        String givenBy = instructor || type == FeedbackType.CLARIFICATION
+                ? ctx.user().getFullName()
+                : Text.clean(req.givenBy());
+        if (givenBy == null) {
+            givenBy = ctx.project().getAdviser();
+        }
+
+        Feedback feedback = persistFeedback(
+                ctx,
+                component,
+                type,
+                text,
+                givenBy,
+                req.receivedOn(),
+                target,
+                null,
+                true
+        );
+
+        return snapshots
+                .load(ctx.project())
+                .toFeedback(feedback);
+    }
+
+    // ==========================================
+    // SUBMISSION REVIEW FEEDBACK
+    // ==========================================
+
+    /**
+     * Records revision instructions from an authorized
+     * submission review.
+     *
+     * The caller must hold the section lock and execute
+     * this operation inside the review transaction.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    Feedback createFromSubmissionReview(
+            AccessService.ProjectAccess ctx,
+            Submission submission
+    ) {
+
+        if (submission == null
+                || submission.getId() == null
+                || submission.getComponent() == null) {
+
+            throw new BadRequestException(
+                    "A valid submission is required."
+            );
+        }
+
+        ProjectComponent component =
+                submission.getComponent();
+
+        if (component.isArchived()
+                || component.getProject() == null
+                || !Objects.equals(
+                        component.getProject().getId(),
+                        ctx.project().getId()
+                )) {
+
+            throw new BadRequestException(
+                    "The submission does not belong "
+                    + "to an active section in this project."
+            );
+        }
+
+        if (submission.getStatus()
+                != WorkStatus.FOR_REVISION) {
+
+            throw new BadRequestException(
+                    "Only submissions requiring revisions "
+                    + "can generate review feedback."
+            );
+        }
+
+        if (submission.getReviewedBy() == null
+                || !Objects.equals(
+                        submission.getReviewedBy().getId(),
+                        ctx.user().getId()
+                )) {
+
+            throw new ForbiddenException(
+                    "The review recorder does not match "
+                    + "the authenticated account."
+            );
+        }
+
+        String text =
+                requireText(submission.getReviewNotes());
+
+        String reviewSource =
+                submission.getReviewSource();
+
+        String givenBy;
+
+        if (SubmissionLifecycle.REGISTERED_ADVISER
+                .equals(reviewSource)) {
+
+            if (!SubmissionLifecycle.isAdviser(ctx.user())) {
+
+                throw new ForbiddenException(
+                        "Only an authorized adviser "
+                        + "can record official review feedback."
+                );
+            }
+
+            givenBy = ctx.user().getFullName();
+
+        } else if (SubmissionLifecycle.EXTERNAL_ADVISER
+                .equals(reviewSource)) {
+
+            if (!ctx.isOwner()
+                    || !"student".equalsIgnoreCase(
+                            ctx.user().getRole()
+                    )) {
+
+                throw new ForbiddenException(
+                        "Only the student project owner "
+                        + "can record external review feedback."
+                );
+            }
+
+            givenBy = Text.clean(
+                    submission.getReviewerName()
+            );
+
+            if (givenBy == null || givenBy.isBlank()) {
+
+                throw new BadRequestException(
+                        "External review feedback requires "
+                        + "a recorded reviewer name."
+                );
+            }
+
+        } else {
+
+            throw new BadRequestException(
+                    "Invalid submission review source."
+            );
+        }
+
+        if (feedbackRepo
+                .existsByProjectIdAndSourceSubmission_Id(
+                        ctx.project().getId(),
+                        submission.getId()
+                )) {
+
+            throw new BadRequestException(
+                    "Revision feedback already exists "
+                    + "for this submission."
+            );
+        }
+
+        return persistFeedback(
+                ctx,
+                component,
+                FeedbackType.FEEDBACK,
+                text,
+                givenBy,
+                LocalDate.now(),
+                null,
+                submission,
+                false
+        );
+    }
+
+    // ==========================================
+    // SHARED FEEDBACK PERSISTENCE
+    // ==========================================
+
+    private Feedback persistFeedback(
+            AccessService.ProjectAccess ctx,
+            ProjectComponent component,
+            FeedbackType type,
+            String text,
+            String givenBy,
+            LocalDate receivedOn,
+            Feedback clarificationTarget,
+            Submission sourceSubmission,
+            boolean notify
+    ) {
 
         Feedback feedback = new Feedback();
 
@@ -170,9 +340,9 @@ public class FeedbackService {
         feedback.setGivenBy(givenBy);
 
         feedback.setReceivedOn(
-                req.receivedOn() == null
+                receivedOn == null
                         ? LocalDate.now()
-                        : req.receivedOn()
+                        : receivedOn
         );
 
         feedback.setStatus(FeedbackStatus.OPEN);
@@ -181,14 +351,29 @@ public class FeedbackService {
 
         feedback.setRecorded_by_id(ctx.user());
 
-        feedback.setClarifiesFeedback(target);
+        feedback.setClarifiesFeedback(
+                clarificationTarget
+        );
+
+        feedback.setSourceSubmission(
+                sourceSubmission
+        );
 
         feedback = feedbackRepo.save(feedback);
 
         String label =
-                type == FeedbackType.CLARIFICATION
-                        ? "Clarification question"
-                        : "Feedback";
+                sourceSubmission != null
+                        ? "Submission review feedback"
+                        : type == FeedbackType.CLARIFICATION
+                            ? "Clarification question"
+                            : "Feedback";
+
+        String submissionContext =
+                sourceSubmission == null
+                        ? ""
+                        : " (submission v"
+                            + sourceSubmission.getVersion_number()
+                            + ")";
 
         history.entry(
                     ctx.project(),
@@ -198,7 +383,9 @@ public class FeedbackService {
                     label
                     + " recorded on \""
                     + component.getName()
-                    + "\": "
+                    + "\""
+                    + submissionContext
+                    + ": "
                     + Text.snippet(
                             feedback.getText(),
                             120
@@ -211,27 +398,30 @@ public class FeedbackService {
 
                 .save();
 
-        notifications.notifyProject(
-                ctx.project(),
-                ctx.user(),
+        if (notify) {
 
-                type == FeedbackType.CLARIFICATION
-                        ? "CLARIFICATION"
-                        : "NEW_FEEDBACK",
+            notifications.notifyProject(
+                    ctx.project(),
+                    ctx.user(),
 
-                label
-                + " on \""
-                + component.getName()
-                + "\": "
-                + Text.snippet(
-                        feedback.getText(),
-                        80
-                )
-        );
+                    type == FeedbackType.CLARIFICATION
+                            ? "CLARIFICATION"
+                            : "NEW_FEEDBACK",
 
-        return snapshots
-                .load(ctx.project())
-                .toFeedback(feedback);
+                    label
+                    + " on \""
+                    + component.getName()
+                    + "\": "
+                    + Text.snippet(
+                            feedback.getText(),
+                            80
+                    ),
+                "FEEDBACK",
+                feedback.getId()
+            );
+        }
+
+        return feedback;
     }
 
     // ==========================================
@@ -382,6 +572,19 @@ public class FeedbackService {
                         feedbackId
                 );
 
+        boolean instructor = "adviser".equalsIgnoreCase(ctx.user().getRole());
+        var recorder = old.getRecorded_by_id();
+        boolean official = recorder != null
+                && "adviser".equalsIgnoreCase(recorder.getRole());
+        boolean sameAuthor = recorder != null
+                && Objects.equals(recorder.getId(), ctx.user().getId());
+        if ((official || old.getType() == FeedbackType.CLARIFICATION) && !sameAuthor) {
+            throw new ForbiddenException("Only the original author can revise this record.");
+        }
+        if (instructor && old.getType() == FeedbackType.CLARIFICATION) {
+            throw new ForbiddenException("Respond to clarification questions using replies.");
+        }
+
         FeedbackLifecycle.requireEditable(old);
 
         List<Feedback> existingChain =
@@ -418,11 +621,10 @@ public class FeedbackService {
             );
         }
 
-        String givenBy =
-                Text.clean(req.givenBy());
-
+        String givenBy = instructor || old.getType() == FeedbackType.CLARIFICATION
+                ? ctx.user().getFullName()
+                : Text.clean(req.givenBy());
         if (givenBy == null) {
-
             givenBy = old.getGivenBy();
         }
 
@@ -453,6 +655,10 @@ public class FeedbackService {
         );
 
         next.setPreviousFeedback(old);
+
+        next.setSourceSubmission(
+                old.getSourceSubmission()
+        );
 
         next.setRecorded_by_id(ctx.user());
 

@@ -33,6 +33,10 @@ import {
   validateReview,
 } from "../utils/submissionLifecycle";
 
+import {
+  validateTaskDraft,
+} from "../utils/taskValidation";
+
 import { defaultSettings } from "../data/mockData";
 import { ProjectContext } from "./sharedProjectContext";
 
@@ -74,16 +78,13 @@ function loadLocal(key) {
       return {
         selectedId: saved.selectedId ?? null,
         files: saved.files || {},
-
         settings: {
           ...base.settings,
           ...saved.settings,
-
           notify: {
             ...base.settings.notify,
             ...saved.settings?.notify,
           },
-
           privacy: {
             ...base.settings.privacy,
             ...saved.settings?.privacy,
@@ -116,9 +117,7 @@ export function RemoteProjectProvider({ children }) {
   const [notifications, setNotifications] = useState([]);
 
   const selectedId = local.selectedId;
-
   const selectedRef = useRef(selectedId);
-
   const refreshVersions = useRef({});
 
   useEffect(() => {
@@ -178,7 +177,7 @@ export function RemoteProjectProvider({ children }) {
   }, []);
 
   const refresh = useCallback(
-    async (projectId) => {
+    async (projectId, returnWorkspace = false) => {
       const id = projectId ?? selectedRef.current;
 
       if (!id) {
@@ -199,6 +198,12 @@ export function RemoteProjectProvider({ children }) {
       // Ignore an older request if a newer refresh
       // has already started for this project.
       if (refreshVersions.current[id] !== version) {
+        if (returnWorkspace) {
+          throw new Error(
+            "The workspace is refreshing. Please try again."
+          );
+        }
+
         return project;
       }
 
@@ -232,7 +237,9 @@ export function RemoteProjectProvider({ children }) {
 
       loadNotifications();
 
-      return project;
+      return returnWorkspace
+        ? { project, workspace }
+        : project;
     },
     [loadProjects, loadNotifications]
   );
@@ -646,7 +653,6 @@ export function RemoteProjectProvider({ children }) {
             dueDate:
               (patch.due ?? current.due) || null,
 
-
             ownerId: toNumber(
               "owner" in patch
                 ? patch.owner
@@ -655,7 +661,7 @@ export function RemoteProjectProvider({ children }) {
           }
         );
 
-return result;
+        return result;
       }, { projectId });
     },
 
@@ -715,7 +721,14 @@ return result;
 
     requestApproval: (id, reference = "", notes = "") =>
       actions.submitWork(id, { reference, notes }),
-    setApproval: (id, approval, note = "") => {
+
+    setApproval: (
+      id,
+      approval,
+      note = "",
+      expectedSubmissionId = null,
+      reviewerName = null
+    ) => {
       const projectId = sid();
 
       const component = findById(
@@ -749,6 +762,8 @@ return result;
         permissions,
         status,
         note,
+        expectedSubmissionId,
+        reviewerName,
       });
 
       if (validation) {
@@ -761,7 +776,11 @@ return result;
             projectId,
             id,
             status,
-            String(note || "").trim()
+            String(note || "").trim(),
+            expectedSubmissionId,
+            permissions.canRecordExternalReview
+              ? String(reviewerName || "").trim() || null
+              : null
           ),
         { projectId }
       );
@@ -778,6 +797,16 @@ return result;
       text,
       clarifiesFeedbackId,
     }) => {
+      const isClarification =
+        String(type || "").toLowerCase() === "clarification" ||
+        Boolean(clarifiesFeedbackId);
+
+      if (isClarification && !permissions.canModifyWork) {
+        return fail(
+          "Only students can request clarification. Instructors can respond using replies."
+        );
+      }
+
       if (!permissions.canRecordFeedback) {
         return fail("Project access is required.");
       }
@@ -853,6 +882,12 @@ return result;
 
       if (validation) {
         return fail(validation);
+      }
+
+      if (!permissions.canReviseFeedback(feedback)) {
+        return fail(
+          "Only the authorized author can revise this feedback."
+        );
       }
 
       const content = String(text || "").trim();
@@ -1030,13 +1065,61 @@ return result;
         return fail("No eligible task assignee.");
       }
 
+      // Validate the entire batch before creating
+      // any tasks. Include previously validated
+      // draft titles to detect duplicates in the batch.
+      const pendingTasks = [...(ws.tasks || [])];
+
+      for (const text of titles) {
+        const draftError = validateTaskDraft({
+          tasks: pendingTasks,
+          projectId,
+          componentId,
+          title: text,
+        });
+
+        if (draftError) {
+          return fail(draftError);
+        }
+
+        pendingTasks.push({
+          projectId,
+          componentId,
+          title: text,
+          archived: false,
+        });
+      }
+
       return run(async () => {
-        for (const text of titles) {
-          await createTaskForComponent(
-            projectId,
-            componentId,
-            text
-          );
+        let createdCount = 0;
+
+        try {
+          for (const text of titles) {
+            await createTaskForComponent(
+              projectId,
+              componentId,
+              text
+            );
+
+            createdCount++;
+          }
+        } catch (err) {
+          if (createdCount > 0) {
+            // Earlier requests may already have
+            // committed successfully.
+            try {
+              await refresh(projectId);
+            } catch {
+              // Preserve the original mutation error.
+            }
+
+            throw new Error(
+              `${createdCount} of ${titles.length} tasks were created. ` +
+              errorMessage(err)
+            );
+          }
+
+          throw err;
         }
       }, { projectId });
     },
@@ -1061,8 +1144,15 @@ return result;
 
       const title = String(text || "").trim();
 
-      if (!title) {
-        return fail("Enter a task title.");
+      const draftError = validateTaskDraft({
+        tasks: ws.tasks || [],
+        projectId,
+        componentId: revisionId,
+        title,
+      });
+
+      if (draftError) {
+        return fail(draftError);
       }
 
       if (
@@ -1103,8 +1193,6 @@ return result;
       );
     },
 
-
-
     /* ========================================
        TASK ACTIONS
     ======================================== */
@@ -1123,7 +1211,13 @@ return result;
         return fail("Project access is required.");
       }
 
-      if (!String(title || "").trim()) {
+      const cleanTitle =
+        String(title ?? "").trim();
+
+      const cleanDescription =
+        String(description ?? "").trim();
+
+      if (!cleanTitle) {
         return fail("Enter a task title.");
       }
 
@@ -1154,112 +1248,166 @@ return result;
         );
       }
 
+      // Both manual and feedback-linked task creation
+      // must use the same section-wide validation.
+      const draftError = validateTaskDraft({
+        tasks: ws.tasks || [],
+        projectId,
+        componentId,
+        title: cleanTitle,
+        description: cleanDescription,
+      });
+
+      if (draftError) {
+        return fail(draftError);
+      }
+
       const body = {
-        title: title.trim(),
-        description: description.trim(),
+        title: cleanTitle,
+        description: cleanDescription,
         assigneeId: toNumber(assignedMember),
         dueDate: due || null,
         status,
         priority,
       };
 
-      return run(() =>
-        feedbackId
-          ? projectApi.createFeedbackTask(
-              projectId,
-              feedbackId,
-              body
-            )
-          : projectApi.createTask(projectId, {
-              ...body,
-              componentId: toNumber(componentId),
-            })
+      return run(
+        () =>
+          feedbackId
+            ? projectApi.createFeedbackTask(
+                projectId,
+                feedbackId,
+                body
+              )
+            : projectApi.createTask(projectId, {
+                ...body,
+                componentId: toNumber(componentId),
+              }),
+        { projectId }
       );
     },
 
-    
-updateTask: (id, patch) => {
-  const task = ws.tasks.find(
-    (item) =>
-      String(item.id) === String(id)
-  );
+    updateTask: (id, patch) => {
+      const projectId = sid();
 
-  if (!task) {
-    return fail("Task not found.");
-  }
+      const task = findById(
+        ws.tasks,
+        id
+      );
 
-  if (!permissions.canUpdateTask(task)) {
-    return fail(
-      "You can only update tasks assigned to you."
-    );
-  }
-
-  const assignee =
-    "assignee" in patch
-      ? patch.assignee
-      : task.assignee;
-
-  const previousAssignee =
-    String(task.assignee ?? "");
-
-  const nextAssignee =
-    String(assignee ?? "");
-
-  const assignmentChanged =
-    previousAssignee !== nextAssignee;
-
-  if (
-    assignmentChanged &&
-    !permissions.canAssignTaskTo(assignee)
-  ) {
-    return fail(
-      "You cannot assign this task to the selected member."
-    );
-  }
-
-  const title = String(
-    patch.title ?? task.title ?? ""
-  ).trim();
-
-  if (!title) {
-    return fail(
-      "Task title cannot be empty."
-    );
-  }
-
-  const projectId = sid();
-
-  return run(() =>
-    projectApi.updateTask(
-      projectId,
-      id,
-      {
-        title,
-
-        description:
-          patch.description ??
-          task.description ??
-          "",
-
-        assigneeId:
-          toNumber(assignee),
-
-        dueDate:
-          (
-            "due" in patch
-              ? patch.due
-              : task.due
-          ) || null,
-
-        priority:
-          patch.priority ??
-          task.priority ??
-          "Medium",
+      if (
+        !task ||
+        task.archived ||
+        !sameId(task.projectId, projectId)
+      ) {
+        return fail("Task not found.");
       }
-    )
-  );
-},
 
+      if (!permissions.canUpdateTask(task)) {
+        return fail(
+          "You can only update tasks assigned to you."
+        );
+      }
+
+      const component = findById(
+        ws.components,
+        task.componentId
+      );
+
+      if (
+        !component ||
+        component.archived ||
+        !sameId(component.projectId, projectId)
+      ) {
+        return fail(
+          "The task's project section is unavailable."
+        );
+      }
+
+      const assignee =
+        "assignee" in patch
+          ? patch.assignee
+          : task.assignee;
+
+      const previousAssignee =
+        String(task.assignee ?? "");
+
+      const nextAssignee =
+        String(assignee ?? "");
+
+      const assignmentChanged =
+        previousAssignee !== nextAssignee;
+
+      if (
+        assignmentChanged &&
+        !permissions.canAssignTaskTo(assignee)
+      ) {
+        return fail(
+          "You cannot assign this task to the selected member."
+        );
+      }
+
+      const title = String(
+        patch.title ?? task.title ?? ""
+      ).trim();
+
+      if (!title) {
+        return fail(
+          "Task title cannot be empty."
+        );
+      }
+
+      const description = String(
+        patch.description ??
+        task.description ??
+        ""
+      );
+
+      // Exclude the task being edited and preserve
+      // metadata editing when its normalized title
+      // has not changed.
+      const draftError = validateTaskDraft({
+        tasks: ws.tasks || [],
+        projectId,
+        componentId: task.componentId,
+        title,
+        description,
+        excludeTaskId: task.id,
+        previousTitle: task.title,
+      });
+
+      if (draftError) {
+        return fail(draftError);
+      }
+
+      return run(
+        () =>
+          projectApi.updateTask(
+            projectId,
+            id,
+            {
+              title,
+              description,
+
+              assigneeId:
+                toNumber(assignee),
+
+              dueDate:
+                (
+                  "due" in patch
+                    ? patch.due
+                    : task.due
+                ) || null,
+
+              priority:
+                patch.priority ??
+                task.priority ??
+                "Medium",
+            }
+          ),
+        { projectId }
+      );
+    },
 
     setTaskStatus: (id, status) => {
       const projectId = sid();
@@ -1762,6 +1910,50 @@ updateTask: (id, patch) => {
        NOTIFICATION ACTIONS
     ======================================== */
 
+    openNotificationWorkspace: async (projectId) => {
+      const id = String(projectId);
+
+      const accessible = projects.some(
+        (project) =>
+          sameId(project.id, id) &&
+          !project.archived
+      );
+
+      if (!accessible) {
+        throw new Error(
+          "This project is no longer available."
+        );
+      }
+
+      const originalSelection = selectedRef.current;
+
+      const { project, workspace } =
+        await refresh(id, true);
+
+      if (selectedRef.current !== originalSelection) {
+        throw new Error(
+          "Your selected project changed. Please try again."
+        );
+      }
+
+      if (!project || project.archived) {
+        throw new Error(
+          "This project is no longer available."
+        );
+      }
+
+      selectedRef.current = id;
+
+      setLocal((previous) => ({
+        ...previous,
+        selectedId: id,
+      }));
+
+      setError("");
+
+      return workspace;
+    },
+
     markRead: async (id) => {
       try {
         const updated =
@@ -1774,6 +1966,55 @@ updateTask: (id, patch) => {
               : notification
           )
         );
+
+        setError("");
+
+        return true;
+      } catch (err) {
+        return fail(errorMessage(err));
+      }
+    },
+
+    markNotificationsRead: async (ids) => {
+      try {
+        const uniqueIds = [
+          ...new Set(
+            (ids || [])
+              .filter((id) => id != null)
+              .map(String)
+          ),
+        ];
+
+        for (
+          let offset = 0;
+          offset < uniqueIds.length;
+          offset += 500
+        ) {
+          const updated =
+            await projectApi.markNotificationsRead(
+              uniqueIds.slice(offset, offset + 500)
+            );
+
+          const updatedById = new Map(
+            updated.map((item) => [
+              String(item.id),
+              item,
+            ])
+          );
+
+          setNotifications((list) =>
+            list.map((notification) =>
+              updatedById.has(String(notification.id))
+                ? {
+                    ...notification,
+                    ...updatedById.get(
+                      String(notification.id)
+                    ),
+                  }
+                : notification
+            )
+          );
+        }
 
         setError("");
 
@@ -1803,34 +2044,7 @@ updateTask: (id, patch) => {
           )
           .map((notification) => notification.id);
 
-        for (let offset = 0; offset < ids.length; offset += 500) {
-          const updated =
-            await projectApi.markNotificationsRead(
-              ids.slice(offset, offset + 500)
-            );
-
-          const updatedById = new Map(
-            updated.map((item) => [
-              String(item.id),
-              item,
-            ])
-          );
-
-          setNotifications((list) =>
-            list.map((notification) =>
-              updatedById.has(String(notification.id))
-                ? {
-                    ...notification,
-                    ...updatedById.get(String(notification.id)),
-                  }
-                : notification
-            )
-          );
-        }
-
-        setError("");
-
-        return true;
+        return actions.markNotificationsRead(ids);
       } catch (err) {
         return fail(errorMessage(err));
       }
