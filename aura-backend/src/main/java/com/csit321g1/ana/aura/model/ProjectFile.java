@@ -4,6 +4,9 @@ import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
 
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+
 import java.time.Instant;
 
 @Getter
@@ -62,8 +65,8 @@ public class ProjectFile {
 
     private Long sizeBytes;
 
-    @Lob
-    @Column(columnDefinition = "LONGBLOB")
+    @JdbcTypeCode(SqlTypes.LONGVARBINARY)
+    @Column(length = 5242880)
     private byte[] content;
 
     @ManyToOne(
