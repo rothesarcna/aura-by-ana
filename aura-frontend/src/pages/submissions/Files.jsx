@@ -1,3 +1,4 @@
+import Modal from "../../components/common/Modal";
 import { filterSectionRecords, sectionRoute } from "../../utils/sectionNavigation";
 import { useSectionContext } from "../../components/common/SectionContextBar";
 import { useRef, useState } from "react";
@@ -323,6 +324,8 @@ function FileRow({ f }) {
       )}
 
       {editing && (
+        <Modal title="Edit supporting link" busy={busy} onClose={() => { setEditing(false); setError(""); }}>
+        {error && <div className="alert error" role="alert">{error}</div>}
         <form className="form row" onSubmit={save}>
           <label>
             Document name
@@ -397,6 +400,7 @@ function FileRow({ f }) {
             Cancel
           </button>
         </form>
+        </Modal>
       )}
 
       {confirmRemove && (

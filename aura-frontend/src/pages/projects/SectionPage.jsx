@@ -116,17 +116,7 @@ function AccessDenied({
 }
 
 export function DashboardHome() {
-  const { settings } = useProject();
-
-  return (
-    <Navigate
-      to={
-        settings?.landing ||
-        "/dashboard/overview"
-      }
-      replace
-    />
-  );
+  return <Navigate to="/dashboard/overview" replace />;
 }
 
 export default function SectionPage() {
@@ -196,7 +186,7 @@ export default function SectionPage() {
 
   if (
     sid === "project-settings" &&
-    !permissions?.canManageProject
+    !permissions?.canManageProject && selectedProject == null
   ) {
     return (
       <AccessDenied

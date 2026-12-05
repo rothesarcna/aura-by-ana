@@ -368,14 +368,12 @@ public class ProjectSnapshot {
             return 0;
         }
 
-        // Each active project section has equal weight.
-        // Never read the legacy manual progress column.
-        return (int) Math.round(
-                components.stream()
-                        .mapToInt(this::componentProgress)
-                        .average()
-                        .orElse(0)
-        );
+        // Project completion requires approval, not merely completed tasks.
+        long approved = components.stream()
+                .filter(c -> c.getStatus() == WorkStatus.APPROVED)
+                .filter(c -> !hasUnfinishedTasks(c.getId()))
+                .count();
+        return completionPercentage(approved, components.size());
     }
 
     public int overallTaskCompletionRate() {

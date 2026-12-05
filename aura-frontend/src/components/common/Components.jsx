@@ -65,37 +65,18 @@ function SectionProgress({ component }) {
     component.completedTaskCount
   );
 
-  const remaining = safeCount(
-    component.openTaskCount
-  );
 
   return (
     <div style={{ display: "grid", gap: "6px" }}>
       <ProgressBar value={progress} />
 
       <small className="muted">
-        {completed} of {total} tasks completed
+        {total > 0
+          ? `${completed} of ${total} tasks completed`
+          : component.status === "Approved"
+            ? "Approved section"
+            : "No tasks yet"}
       </small>
-
-      {remaining > 0 && (
-        <small className="muted">
-          {remaining} remaining
-        </small>
-      )}
-
-      {total === 0 &&
-        component.status !== "Approved" && (
-          <small className="muted">
-            No tasks yet
-          </small>
-        )}
-
-      {total === 0 &&
-        component.status === "Approved" && (
-          <small className="muted">
-            Approved section
-          </small>
-        )}
 
       {component.approvalConflict && (
         <small className="danger" role="status">
@@ -278,7 +259,7 @@ export default function Components({ view }) {
         : !permissions.canCreateComponent
     ) {
       setLocalError(
-        "You do not have permission to save this component."
+        "You do not have permission to save this section."
       );
 
       return null;
@@ -424,7 +405,7 @@ export default function Components({ view }) {
                 disabled={busyId !== null}
                 onClick={openAddForm}
               >
-                + Add component
+                + Add section
               </button>
             </div>
           )
@@ -478,8 +459,8 @@ export default function Components({ view }) {
           <Empty
             text={
               requestedId
-                ? "This component is unavailable or has been archived."
-                : "No component details available."
+                ? "This section is unavailable or has been archived."
+                : "No section details available."
             }
           />
 
@@ -487,7 +468,7 @@ export default function Components({ view }) {
             className="btn ghost"
             to="/dashboard/components/list"
           >
-            Back to components
+            Back to sections
           </Link>
         </Card>
       );

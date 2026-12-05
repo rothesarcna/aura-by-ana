@@ -364,7 +364,7 @@ describe("automatic section and project progress", () => {
     const project = await getProject();
     const data = await workspace();
 
-    expect(project.progress).toBe(100);
+    expect(project.progress).toBe(0);
 
     expect(
       data.components.some(
@@ -403,7 +403,7 @@ describe("automatic section and project progress", () => {
      OVERALL PROJECT PROGRESS
   ========================================== */
 
-  it("calculates the equal-weight average of active sections", async () => {
+  it("does not count completed tasks as approved sections", async () => {
     const first = seedSection();
     const second = seedSection();
 
@@ -418,9 +418,9 @@ describe("automatic section and project progress", () => {
     const project = await getProject();
 
     // Section percentages: 100% and 0%.
-    // Overall project progress: 50%.
+    // Overall project progress: 0% until approval.
     // Overall task completion: 10%.
-    expect(project.progress).toBe(50);
+    expect(project.progress).toBe(0);
 
     const data = await workspace();
 
@@ -432,8 +432,15 @@ describe("automatic section and project progress", () => {
     expect(completed).toBe(1);
   });
 
+  it("counts only approved active sections", async () => {
+    seedSection({ status: "Approved" });
+    const pending = seedSection();
+    seedTask(pending, { status: "Done" });
+    expect((await getProject()).progress).toBe(50);
+  });
+
   it("includes empty active sections in project progress", async () => {
-    const completed = seedSection();
+    const completed = seedSection({ status: "Approved" });
 
     seedTask(completed, {
       status: "Done",

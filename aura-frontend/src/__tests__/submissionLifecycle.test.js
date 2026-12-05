@@ -422,6 +422,10 @@ describe("initial submission validation", () => {
     ).toMatch(/500 characters/i);
   });
 
+  it.each(["chapter1.pdf", "javascript:alert(1)", "https://", "https://user:pass@example.com"])("rejects invalid document link %s", (reference) => {
+    expect(submit({ reference })).toMatch(/valid HTTP or HTTPS document link/i);
+  });
+
   it("rejects notes exceeding 2000 characters", () => {
     expect(
       submit({
@@ -483,9 +487,14 @@ describe("resubmission validation", () => {
         submissions: [
           submission(1, "For Revision"),
         ],
-        tasks: [task("Done")],
+        tasks: [task("Done", { feedbackId: "501" })],
+        feedback: [{ id: "501", sourceSubmissionId: "301" }],
       })
     ).toBeNull();
+  });
+
+  it("blocks resubmission without a task linked to the latest feedback", () => {
+    expect(submit({ component: section("For Revision"), submissions: [submission(1, "For Revision")], tasks: [task("Done")] })).toMatch(/latest submission feedback/i);
   });
 
   it("blocks resubmission with unfinished tasks", () => {

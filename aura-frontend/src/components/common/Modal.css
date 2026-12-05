@@ -1,0 +1,8 @@
+ .aura-dialog { box-sizing:border-box; width:min(640px,calc(100% - 32px)); max-height: min(85vh, 850px); max-height: min(85dvh, 850px); padding:0; border:1px solid var(--border,#d6ded9); border-radius:14px; background:var(--panel,#fff); color:var(--text,#18352b); box-shadow:0 20px 70px #0003; overflow:auto; }
+.aura-dialog::backdrop { background:rgba(6,25,18,.55); }
+.aura-dialog-header { position:sticky; top:0; z-index:2; display:flex; justify-content:space-between; align-items:center; gap:12px; padding:16px 20px; background:var(--panel,#fff); border-bottom:1px solid var(--border,#d6ded9); }
+.aura-dialog-header h3 { margin:0; }
+.aura-dialog-body { padding:20px; min-width:0; }
+.aura-dialog-body > .card { margin:0; padding:0; border:0; box-shadow:none; }
+.aura-dialog.aura-drawer { margin:0 0 0 auto; height:100dvh; max-height:100dvh; border-radius:14px 0 0 14px; }
+.aura-dialog .form { min-width:0; }

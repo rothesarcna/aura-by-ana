@@ -69,6 +69,7 @@ export function validateSubmission({
   component,
   submissions = [],
   tasks = [],
+  feedback = [],
   permissions,
   reference,
   notes = "",
@@ -102,6 +103,15 @@ export function validateSubmission({
     return "Submission reference must not exceed 500 characters.";
   }
 
+  try {
+    const url = new URL(cleanReference);
+    if (!/^https?:\/\//i.test(cleanReference) || !["http:", "https:"].includes(url.protocol) || !url.hostname || url.username || url.password || /\s/.test(cleanReference)) {
+      return "Enter a valid HTTP or HTTPS document link.";
+    }
+  } catch {
+    return "Enter a valid HTTP or HTTPS document link.";
+  }
+
   if (String(notes || "").trim().length > 2000) {
     return "Submission notes must not exceed 2000 characters.";
   }
@@ -122,6 +132,10 @@ export function validateSubmission({
 
     if (getOpenTaskCount(component, tasks) > 0) {
       return "Complete all remaining tasks before resubmitting.";
+    }
+    if (!tasks.some(task => !task.archived && sameId(task.componentId, component.id) &&
+      feedback.some(item => sameId(item.id, task.feedbackId) && sameId(item.sourceSubmissionId, latest.id)))) {
+      return "Create at least one task from the latest submission feedback before resubmitting.";
     }
   }
 

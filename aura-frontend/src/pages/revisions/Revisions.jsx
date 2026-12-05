@@ -1,3 +1,4 @@
+import { getSectionWorkflow } from "../../utils/sectionWorkflow";
 
 import { useState, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -9,7 +10,6 @@ import {
   Card,
   Empty,
   StatusBadge,
-  ProgressBar,
   formatDate,
 } from "../../components/ui";
 
@@ -59,92 +59,6 @@ function usePermissions() {
   );
 }
 
-function getSubmissionGuidance(
-  component,
-  permissions,
-  unfinished,
-  latest
-) {
-  const status = component.status;
-
-  if (component.approvalConflict) {
-    return {
-      message:
-        "This approved section contains unfinished tasks that require attention.",
-      label: "Open project section",
-    };
-  }
-
-  if (status === "Approved") {
-    return {
-      message:
-        "Academic work has been approved.",
-      label: "View submission history",
-    };
-  }
-
-  if (permissions.canReviewComponent(component)) {
-    return {
-      message:
-        "The latest submission is available for academic review.",
-      label: "Review submission",
-    };
-  }
-
-  if (status === "For Revision") {
-    if (unfinished > 0) {
-      return {
-        message: permissions.isAdviser
-          ? `${unfinished} revision task(s) remain before resubmission.`
-          : `Complete the remaining ${unfinished} revision task(s) before resubmitting.`,
-        label: permissions.isAdviser
-          ? "Monitor revision"
-          : "Continue revision",
-      };
-    }
-
-    if (permissions.canSubmitComponent(component)) {
-      return {
-        message:
-          "Revision tasks are complete. Review your updated work before resubmitting.",
-        label: "Resubmit work",
-      };
-    }
-
-    return {
-      message:
-        "Revision work is ready for the next academic submission.",
-      label: "View revision",
-    };
-  }
-
-  if (status === "Pending") {
-    return {
-      message: permissions.canSubmitComponent(component)
-        ? "Prepare your academic work for its initial submission."
-        : "The initial submission has not been recorded.",
-      label: permissions.canSubmitComponent(component)
-        ? "Submit work"
-        : "Open project section",
-    };
-  }
-
-  if (status === "Under Review") {
-    return {
-      message:
-        "Academic work is currently under review.",
-      label: "View submission history",
-    };
-  }
-
-  return {
-    message: latest
-      ? "The latest submission is awaiting an academic review decision."
-      : "View the section for its current academic status.",
-    label: "View submission history",
-  };
-}
-
 function SubmissionCard({ revision }) {
   const navigate = useNavigate();
   const { data } = useProject();
@@ -188,33 +102,30 @@ function SubmissionCard({ revision }) {
   const status =
     component.status || revision.status;
 
-  const progress = Math.min(
-    100,
-    Math.max(
-      0,
-      Number(
-        component.progress ?? revision.progress
-      ) || 0
-    )
-  );
 
   const approvalConflict =
     component.approvalConflict ||
     revision.approvalConflict;
 
-  const guidance = getSubmissionGuidance(
+  const workflow = getSectionWorkflow(
     {
       ...component,
       status,
       approvalConflict,
     },
     permissions,
-    unfinished,
-    latest
+    data.feedback || []
   );
 
+  const guidance = {
+    message: workflow.description,
+    label: workflow.action,
+  };
+
   const detailsUrl =
-    sectionDetailsRoute(componentId);
+    sectionDetailsRoute(componentId) +
+    "&panel=" +
+    encodeURIComponent(workflow.panel);
 
   return (
     <article
@@ -280,35 +191,11 @@ function SubmissionCard({ revision }) {
           )}
         </div>
 
-        <div>
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              gap: 12,
-              marginBottom: 6,
-            }}
-          >
-            <small className="muted">
-              Section work progress
-            </small>
-
-            <strong>{progress}%</strong>
-          </div>
-
-          <ProgressBar value={progress} />
-
-          <small
-            className="muted"
-            style={{
-              display: "block",
-              marginTop: 6,
-            }}
-          >
-            {completed} of {tasks.length} tasks completed
+        {status === "For Revision" && tasks.length > 0 && (
+          <small className="muted">
+            {completed} of {tasks.length} revision tasks completed
           </small>
-        </div>
+        )}
 
         {approvalConflict && (
           <div
@@ -320,12 +207,14 @@ function SubmissionCard({ revision }) {
           </div>
         )}
 
-        <p
-          className="muted"
-          style={{ margin: 0 }}
-        >
-          {guidance.message}
-        </p>
+        {!approvalConflict && (
+          <p
+            className="muted"
+            style={{ margin: 0 }}
+          >
+            {guidance.message}
+          </p>
+        )}
 
         <div
           className="btn-row submission-card-actions"
@@ -352,17 +241,7 @@ function SubmissionCard({ revision }) {
               </Link>
             )}
 
-          {status === "For Revision" && (
-            <Link
-              className="btn ghost small"
-              to={sectionRoute(
-                "/dashboard/feedback/all",
-                componentId
-              )}
-            >
-              Review feedback
-            </Link>
-          )}
+
         </div>
       </div>
     </Card>
@@ -582,12 +461,7 @@ export default function Revisions({ view }) {
             {" "}project sections
           </small>
 
-          <Link
-            className="btn ghost small"
-            to="/dashboard/components/list"
-          >
-            View project sections
-          </Link>
+
         </div>
       </Card>
 

@@ -88,6 +88,16 @@ public class SubmissionService {
             );
         }
 
+        try {
+            java.net.URI uri = java.net.URI.create(reference);
+            if (!("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))
+                    || uri.getHost() == null || uri.getUserInfo() != null) {
+                throw new IllegalArgumentException("Invalid document link");
+            }
+        } catch (IllegalArgumentException ex) {
+            throw new BadRequestException("Enter a valid HTTP or HTTPS document link.");
+        }
+
         String notes = Text.clean(req.notes());
 
         if (notes != null && notes.length() > 2000) {
@@ -199,6 +209,10 @@ public class SubmissionService {
 
         // Version allocation is protected by
         // the shared section write lock.
+
+        if (resubmission && !sectionLocks.hasRevisionTask(component, latest.getId())) {
+            throw new BadRequestException("Create at least one task from the latest submission feedback before resubmitting.");
+        }
 
         int nextVersion =
                 versions.stream()

@@ -283,6 +283,7 @@ function Shell() {
           to="/dashboard/overview"
           className="sidebar-brand"
           aria-label="AURA home"
+          onClick={() => setSelectedProject(null)}
         >
           <img
             src={auraLogo}

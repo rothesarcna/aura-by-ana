@@ -1019,11 +1019,18 @@ export const projectApi = {
 
   askAssistant: (
     projectId,
-    mode
+    mode,
+    componentId = null
   ) =>
     data(
       api.post(
-        `${P(projectId)}/assistant/${mode}`
+        `${P(projectId)}/assistant/${mode}`,
+        undefined,
+        {
+          params: componentId
+            ? { componentId }
+            : undefined,
+        }
       )
     ),
 

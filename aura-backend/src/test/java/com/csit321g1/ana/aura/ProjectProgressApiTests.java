@@ -465,6 +465,15 @@ class ProjectProgressApiTests {
         );
     }
 
+    private long createLatestSubmissionRevisionTask(long componentId) throws Exception {
+        long submissionId = submissionIds.get(componentId);
+        String response = request(get(projectPath() + "/feedback"), null, 200);
+        List<Number> ids = JsonPath.read(response,
+                "$[?(@.sourceSubmissionId == " + submissionId + ")].id");
+        assertEquals(1, ids.size(), "Expected feedback for the latest submission");
+        return createFeedbackTask(ids.get(0).longValue());
+    }
+
     private String submit(
             long componentId,
             int expectedStatus
@@ -670,7 +679,7 @@ class ProjectProgressApiTests {
 
         assertProgress(component, 100, 1, 1, 0);
 
-        assertProjectProgress(100);
+        assertProjectProgress(0);
     }
 
     // ==========================================
@@ -779,7 +788,7 @@ class ProjectProgressApiTests {
         createTask(first, "Done");
         createTask(second, "To Do");
 
-        assertProjectProgress(50);
+        assertProjectProgress(0);
 
         request(
                 delete(componentPath(second)),
@@ -787,7 +796,7 @@ class ProjectProgressApiTests {
                 200
         );
 
-        assertProjectProgress(100);
+        assertProjectProgress(0);
 
         request(
                 get(componentPath(second)),
@@ -836,7 +845,7 @@ class ProjectProgressApiTests {
                 0
         );
 
-        assertProjectProgress(100);
+        assertProjectProgress(0);
     }
 
     // ==========================================
@@ -844,7 +853,7 @@ class ProjectProgressApiTests {
     // ==========================================
 
     @Test
-    void projectProgressUsesAverageSectionProgress()
+    void projectProgressRequiresApproval()
             throws Exception {
 
         long first =
@@ -862,15 +871,14 @@ class ProjectProgressApiTests {
         assertProgress(first, 100, 1, 1, 0);
         assertProgress(second, 0, 3, 0, 3);
 
-        // Average section progress:
-        // (100 + 0) / 2 = 50.
+        // Neither section has been approved.
         //
         // Weighted task completion:
         // 1 / 4 = 25.
         //
-        // Project progress must be 50.
+        // Project progress must be 0 until approval.
 
-        assertProjectProgress(50);
+        assertProjectProgress(0);
     }
 
     // ==========================================
@@ -878,7 +886,7 @@ class ProjectProgressApiTests {
     // ==========================================
 
     @Test
-    void projectProgressRoundsSectionAverage()
+    void completedTasksDoNotCountAsApproval()
             throws Exception {
 
         long first =
@@ -889,7 +897,7 @@ class ProjectProgressApiTests {
 
         createTask(first, "Done");
 
-        assertProjectProgress(33);
+        assertProjectProgress(0);
     }
 
     // ==========================================
@@ -1151,7 +1159,7 @@ class ProjectProgressApiTests {
                 )
         );
 
-        assertProjectProgress(50);
+        assertProjectProgress(0);
     }
 
     // ==========================================
@@ -1314,7 +1322,7 @@ class ProjectProgressApiTests {
         );
 
         long task =
-                createTask(component, "To Do");
+                createLatestSubmissionRevisionTask(component);
 
         changeTaskStatus(task, "Done", 200);
 
@@ -1702,10 +1710,7 @@ class ProjectProgressApiTests {
                 200
         );
 
-        long task = createTask(
-                component,
-                "To Do"
-        );
+        long task = createLatestSubmissionRevisionTask(component);
 
         changeTaskStatus(
                 task,

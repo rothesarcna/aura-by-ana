@@ -1,3 +1,4 @@
+import Modal from "../../components/common/Modal";
 import { filterSectionRecords, sectionRoute } from "../../utils/sectionNavigation";
 import { useSectionContext } from "../../components/common/SectionContextBar";
 
@@ -1337,6 +1338,7 @@ function ReviseFeedback({
   }
 
   return (
+    <Modal title="Revise feedback" busy={saving} onClose={() => setOpen(false)}>
     <form
       className="form"
       onSubmit={save}
@@ -1398,6 +1400,7 @@ function ReviseFeedback({
         </button>
       </div>
     </form>
+    </Modal>
   );
 }
 
@@ -1565,7 +1568,7 @@ const SUGGESTION_STATUS = {
   REJECTED: "Rejected",
 };
 
-function Assistant() {
+export function Assistant({ componentId = "" }) {
   const { data, remote } = useProject();
 
   const permissions = usePermissions();
@@ -1631,15 +1634,19 @@ function Assistant() {
       const result =
         await projectApi.askAssistant(
           projectId,
-          mode
+          mode,
+          componentId
         );
 
       setSuggestion(result);
       setText(result.text || "");
     } catch (err) {
       setError(
-        err?.response?.data?.message ||
-          err?.message ||
+        err?.response?.data?.error ||
+          err?.response?.data?.message ||
+          (err?.code === "ECONNABORTED"
+            ? "The AI request timed out. Please try again or continue manually."
+            : err?.message) ||
           "The assistant is not available right now."
       );
     } finally {
@@ -1687,7 +1694,8 @@ function Assistant() {
       setCopied(false);
     } catch (err) {
       setError(
-        err?.response?.data?.message ||
+        err?.response?.data?.error ||
+          err?.response?.data?.message ||
           err?.message ||
           "Could not save your decision."
       );
@@ -1734,9 +1742,11 @@ function Assistant() {
             <h3>Feedback Assistant</h3>
 
             <p>
-              Understand feedback, identify
-              improvements, and plan your
-              next revisions.
+              {componentId
+                ? "Analyze open academic feedback in this section."
+                : "Analyze open academic feedback across this project."}
+              {" "}
+              Review AI suggestions before applying them.
             </p>
           </div>
 
@@ -1801,8 +1811,9 @@ function Assistant() {
               <p>
                 Choose an action above to
                 receive AI-assisted insights
-                based on your project's
-                feedback, tasks, and progress.
+                based on {componentId
+                  ? "this section's feedback and tasks."
+                  : "your project's feedback, tasks, and progress."}
               </p>
             </div>
           )}
@@ -1823,8 +1834,9 @@ function Assistant() {
             </h4>
 
             <p>
-              Preparing insights based on
-              your project.
+              {componentId
+                ? "Preparing insights for this section."
+                : "Preparing insights for your project."}
             </p>
 
             <div className="fa-loading-lines">
@@ -2063,6 +2075,9 @@ function FeedbackDetailsContent({
   versions,
   onSelect,
 }) {
+  const { componentId: scopedComponentId } =
+    useSectionContext();
+
   const {
     data,
     actions,
@@ -2120,15 +2135,20 @@ function FeedbackDetailsContent({
   const replies =
     feedback.replies || [];
 
+  const scopedFeedback = filterSectionRecords(
+    data.feedback || [],
+    scopedComponentId
+  );
+
   const options = superseded
     ? [
         feedback,
-        ...(data.feedback || []).filter(
+        ...scopedFeedback.filter(
           (item) =>
             !sameId(item.id, feedback.id)
         ),
       ]
-    : data.feedback || [];
+    : scopedFeedback;
 
   const originalFeedback = (
     data.feedbackHistory || []
@@ -2198,19 +2218,19 @@ function FeedbackDetailsContent({
       <div className="toolbar">
         <Link
           className="btn ghost"
-          to={sectionRoute("/dashboard/feedback/all", new URLSearchParams(window.location.search).get("componentId"))}
+          to={sectionRoute("/dashboard/feedback/all", scopedComponentId)}
         >
           Back to feedback
         </Link>
 
-        {feedback.componentId && (
+        {!scopedComponentId && feedback.componentId && (
           <Link
             className="btn ghost"
             to={`/dashboard/components/details?id=${encodeURIComponent(
               feedback.componentId
             )}`}
           >
-            Open project section
+            Back to section
           </Link>
         )}
 
@@ -2323,12 +2343,6 @@ function FeedbackDetailsContent({
         </small>
 
         <div className="btn-row">
-          <Link
-            className="btn ghost small"
-            to={`/dashboard/components/details?id=${feedback.componentId}`}
-          >
-            View project section
-          </Link>
 
           {originalFeedback && (
             <Link
@@ -2554,7 +2568,7 @@ function FeedbackDetails() {
 
         <Link
           className="btn ghost"
-          to={sectionRoute("/dashboard/feedback/all", new URLSearchParams(window.location.search).get("componentId"))}
+          to={sectionRoute("/dashboard/feedback/all", componentId)}
         >
           Back to feedback
         </Link>
@@ -2722,19 +2736,19 @@ export default function Feedback({
 
       {view !== "clarifications" && (
         <div className="grid-3">
-          <Card title="Unresolved feedback">
+          <Card title="Open feedback & clarifications">
             <div className="big-number">
               {unresolved}
             </div>
           </Card>
 
-          <Card title="Resolved feedback">
+          <Card title="Resolved feedback & clarifications">
             <div className="big-number">
               {resolved}
             </div>
           </Card>
 
-          <Card title="Without next actions">
+          <Card title="Feedback without tasks">
             <div className="big-number">
               {withoutActions}
             </div>
@@ -2753,7 +2767,27 @@ export default function Feedback({
         </div>
       )}
 
-      <Assistant key={data.project?.id} />
+      <details
+        key={`${data.project?.id}-${componentId}`}
+        className="card"
+      >
+        <summary
+          style={{
+            cursor: "pointer",
+            fontWeight: 700,
+            padding: "4px 0",
+          }}
+        >
+          AI Feedback Assistant
+        </summary>
+
+        <div style={{ marginTop: 16 }}>
+          <Assistant
+            key={`${data.project?.id}-${componentId}`}
+            componentId={componentId}
+          />
+        </div>
+      </details>
 
       <FilterBar
         value={f}

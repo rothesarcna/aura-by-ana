@@ -64,6 +64,15 @@ export function AuthProvider({ children }) {
       role
     );
 
+    // Fresh login starts at My Projects; session restoration retains selection.
+    try {
+      const key = `aura_remote_v1:${authenticatedUser.id}`;
+      const saved = JSON.parse(localStorage.getItem(key) || "{}");
+      localStorage.setItem(key, JSON.stringify({ ...saved, selectedId: null }));
+    } catch {
+      // Browser storage may be unavailable.
+    }
+
     setUser(authenticatedUser);
     setError(null);
 

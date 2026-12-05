@@ -8,6 +8,7 @@ import auraV2Logo from "../../assets/aura_v2.png";
 import anaLogo from "../../assets/ana.png";
 
 import "./Auth.css";
+import PasswordInput from "./PasswordInput";
 import AccountType from "./AccountType";
 
 export default function Login() {
@@ -166,9 +167,8 @@ const [submitting, setSubmitting] = useState(false);
 
             <div className="auth-field">
               <label htmlFor="password">Password</label>
-              <input
+              <PasswordInput
                 id="password"
-                type="password"
                 placeholder="Enter your password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}

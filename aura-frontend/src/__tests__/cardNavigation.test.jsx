@@ -1,4 +1,4 @@
-﻿import {
+import {
   render,
   screen,
   within,
@@ -56,8 +56,11 @@ async function expectSectionNavigation(component) {
   });
 
   expect(
-    await screen.findByText("Submission History")
-  ).toBeInTheDocument();
+    await screen.findByRole("button", { name: "Workflow", exact: true })
+  ).toBeVisible();
+  const ui = userEvent.setup();
+  await ui.click(screen.getByRole("button", { name: "Workflow", exact: true }));
+  expect(await screen.findByText(/^Submission History \(/)).toBeVisible();
 }
 
 describe("project section card navigation", () => {
@@ -100,7 +103,7 @@ describe("project section card navigation", () => {
 
     await ui.click(
       within(card).getByRole("link", {
-        name: "Details",
+        name: "View approved work",
       })
     );
 
@@ -231,6 +234,82 @@ describe("submission card navigation", () => {
         ).get("componentId")
       ).toBe(String(component.id));
     });
+  });
+});
+
+describe("simplified submission cards", () => {
+  it("avoids repeating the full section progress display", async () => {
+    const server = openApp(
+      "/dashboard/revisions/pending"
+    );
+
+    const component = activeSections(server).find(
+      (item) => item.status === "For Revision"
+    );
+
+    expect(component).toBeDefined();
+
+    const card = await screen.findByRole("article", {
+      name: component.name,
+    });
+
+    expect(
+      within(card).queryByText("Section work progress")
+    ).not.toBeInTheDocument();
+
+    expect(
+      within(card).queryByRole("link", {
+        name: "Review feedback",
+      })
+    ).not.toBeInTheDocument();
+
+    expect(
+      screen.queryByRole("link", {
+        name: "View project sections",
+        exact: true,
+      })
+    ).not.toBeInTheDocument();
+  });
+
+  it("preserves direct access to the section and its unfinished tasks", async () => {
+    const server = openApp(
+      "/dashboard/revisions/for-revision"
+    );
+
+    const component = activeSections(server).find(
+      (item) =>
+        item.status === "For Revision" &&
+        server.tasks.some(
+          (task) =>
+            String(task.componentId) === String(item.id) &&
+            !task.archived &&
+            task.status !== "Done"
+        )
+    );
+
+    expect(component).toBeDefined();
+
+    const card = await screen.findByRole("article", {
+      name: component.name,
+    });
+
+    expect(
+      within(card).getByRole("link", {
+        name: "Continue revisions",
+      })
+    ).toBeInTheDocument();
+
+    expect(
+      within(card).getByRole("link", {
+        name: "View next actions",
+      })
+    ).toBeInTheDocument();
+
+    expect(
+      within(card).queryByRole("link", {
+        name: "Resubmit work",
+      })
+    ).not.toBeInTheDocument();
   });
 });
 

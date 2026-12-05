@@ -1,3 +1,4 @@
+import { getSectionWorkflow } from "../../utils/sectionWorkflow";
 import { Link, useNavigate } from "react-router-dom";
 
 import {
@@ -89,89 +90,6 @@ function Metric({ label, value, tone }) {
   );
 }
 
-function getSectionReadiness(
-  component,
-  permissions
-) {
-  const remaining = safeCount(
-    component.openTaskCount
-  );
-
-  const conflict =
-    component.approvalConflict ||
-    (
-      component.status === "Approved" &&
-      remaining > 0
-    );
-
-  if (conflict) {
-    return {
-      tone: "danger",
-      title: "Approval conflict",
-      description:
-        `${remaining} unfinished revision ` +
-        `${remaining === 1 ? "task remains" : "tasks remain"}.`,
-    };
-  }
-
-  if (component.status === "Approved") {
-    return {
-      tone: "success",
-      title: "Approved section",
-      description:
-        "Academic review is complete.",
-    };
-  }
-
-  if (
-    REVIEW_STATUSES.includes(
-      component.status
-    )
-  ) {
-    return {
-      tone: "review",
-      title: permissions.canReviewComponent(
-        component
-      )
-        ? "Ready for your review"
-        : "Awaiting review",
-      description:
-        "Submitted work is available in Details.",
-    };
-  }
-
-  if (
-    component.status === "For Revision" &&
-    remaining > 0
-  ) {
-    return {
-      tone: "warning",
-      title: "Revision required",
-      description:
-        `${remaining} remaining ` +
-        `${remaining === 1 ? "task" : "tasks"} before resubmission.`,
-    };
-  }
-
-  if (
-    component.status === "For Revision"
-  ) {
-    return {
-      tone: "success",
-      title: "Revision tasks cleared",
-      description:
-        "Review the revised work before resubmission.",
-    };
-  }
-
-  return {
-    tone: "neutral",
-    title: "Work in progress",
-    description:
-      "Prepare the section for submission.",
-  };
-}
-
 function SectionCard({
   component,
   feedback,
@@ -226,14 +144,17 @@ function SectionCard({
         item.status === "Open"
     ).length;
 
-  const readiness = getSectionReadiness(
+  const readiness = getSectionWorkflow(
     component,
-    permissions
+    permissions,
+    feedback
   );
 
   const detailsPath =
     "/dashboard/components/details?id=" +
-    encodeURIComponent(component.id);
+    encodeURIComponent(component.id) +
+    "&panel=" +
+    encodeURIComponent(readiness.panel);
 
   const isBusy = sameId(
     busyId,
@@ -272,9 +193,12 @@ function SectionCard({
       </div>
 
       <div className="so-card-heading">
-        <span className="so-section-type">
-          {component.type || "Other"}
-        </span>
+        {component.type &&
+          component.type !== "Other" && (
+            <span className="so-section-type">
+              {component.type}
+            </span>
+          )}
 
         <h3>{component.name}</h3>
 
@@ -294,39 +218,44 @@ function SectionCard({
 
         <ProgressBar value={progress} />
 
-        <small className="muted">
-          {total > 0
-            ? `${completed} of ${total} tasks completed`
-            : component.status === "Approved"
-              ? "Approved section"
-              : "No tasks yet"}
-        </small>
-
-        {remaining > 0 && (
+        {total > 0 ? (
           <small className="muted">
-            {remaining} remaining
+            {completed} of {total} tasks completed
           </small>
-        )}
+        ) : component.status !== "Approved" ? (
+          <small className="muted">
+            No tasks yet
+          </small>
+        ) : null}
       </div>
 
-      <div className="so-record-counts">
-        <div>
-          <strong>{openFeedback}</strong>
-          <span>Open feedback</span>
-        </div>
+      {(openFeedback > 0 ||
+        openClarifications > 0 ||
+        remaining > 0) && (
+        <div className="so-outstanding">
+          {openFeedback > 0 && (
+            <span>
+              {openFeedback} open feedback
+            </span>
+          )}
 
-        <div>
-          <strong>
-            {openClarifications}
-          </strong>
-          <span>Clarifications</span>
-        </div>
+          {openClarifications > 0 && (
+            <span>
+              {openClarifications} open{" "}
+              {openClarifications === 1
+                ? "clarification"
+                : "clarifications"}
+            </span>
+          )}
 
-        <div>
-          <strong>{remaining}</strong>
-          <span>Open tasks</span>
+          {remaining > 0 && (
+            <span>
+              {remaining} open{" "}
+              {remaining === 1 ? "task" : "tasks"}
+            </span>
+          )}
         </div>
-      </div>
+      )}
 
       <dl className="so-section-meta">
         <div>
@@ -349,26 +278,25 @@ function SectionCard({
         </div>
       </dl>
 
-      <div
-        className={
-          `so-readiness so-${readiness.tone}`
-        }
-      >
-        <strong>
-          {readiness.title}
-        </strong>
+      {(component.status !== "Approved" ||
+        readiness.tone === "danger") && (
+        <div
+          className={`so-readiness so-${readiness.tone}`}
+        >
+          <strong>{readiness.title}</strong>
 
-        <small>
-          {readiness.description}
-        </small>
-      </div>
+          {readiness.tone !== "neutral" && (
+            <small>{readiness.description}</small>
+          )}
+        </div>
+      )}
 
       <div className="so-card-actions">
         <Link
           className="btn so-details-button"
           to={detailsPath}
         >
-          <span>Details</span>
+          <span>{readiness.action}</span>
           <ArrowIcon />
         </Link>
 
@@ -431,8 +359,21 @@ export default function SectionOverview({
   const activeComponents =
     components.filter(isActive);
 
-  const visibleComponents =
-    shownComponents.filter(isActive);
+  const attentionRank = (component) =>
+    getSectionWorkflow(
+      component,
+      permissions,
+      feedback
+    ).rank;
+
+  const visibleComponents = shownComponents
+    .filter(isActive)
+    .sort((a, b) =>
+      attentionRank(a) - attentionRank(b) ||
+      String(a.due || "9999-12-31").localeCompare(
+        String(b.due || "9999-12-31")
+      )
+    );
 
   const approved =
     activeComponents.filter(
@@ -538,7 +479,7 @@ export default function SectionOverview({
           <Empty
             text={
               permissions.canCreateComponent
-                ? "No components yet. Add your first chapter, diagram, prototype or presentation."
+                ? "No sections yet. Add your first chapter, diagram, prototype or presentation."
                 : "No academic sections have been added to this project yet."
             }
           />
@@ -546,7 +487,7 @@ export default function SectionOverview({
       ) : visibleComponents.length === 0 ? (
         <Card>
           <Empty
-            text="No components match your filters."
+            text="No sections match your filters."
           />
         </Card>
       ) : (

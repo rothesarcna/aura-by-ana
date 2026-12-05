@@ -407,3 +407,8 @@
 .account-type-options label.selected { border-color:#007e15; background:#f0fdf4; }
 .account-type-options input { accent-color:#007e15; width:auto; margin:0; }
 .account-type-options small { display:block; color:#64748b; font-size:0.75rem; }
+
+.auth-password-wrap { position: relative; width: 100%; }
+.auth-password-wrap input { width: 100%; box-sizing: border-box; padding-right: 48px; }
+.auth-password-toggle { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); border: 0; background: transparent; color: inherit; cursor: pointer; padding: 6px; display: grid; place-items: center; }
+.auth-password-toggle:focus-visible { outline: 2px solid currentColor; border-radius: 4px; }

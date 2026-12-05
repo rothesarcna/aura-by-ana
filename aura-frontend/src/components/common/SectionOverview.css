@@ -504,3 +504,38 @@
     transform: none;
   }
 }
+
+/* UX018EF compact section cards */
+
+.so-section-card {
+  gap: 12px;
+}
+
+.so-outstanding {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.so-outstanding span {
+  padding: 5px 9px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.so-section-card .so-readiness {
+  padding: 9px 11px;
+}
+
+.so-section-card .so-description {
+  -webkit-line-clamp: 2;
+}
+
+.so-section-card .so-section-meta {
+  gap: 10px;
+}

@@ -22,7 +22,7 @@ public class Submission {
 
     private int version_number = 1;
 
-    @Column(nullable = false)
+    @Column(nullable = false, length = 500)
     private String submission_reference;
 
     @Column(columnDefinition = "TEXT")

@@ -69,6 +69,14 @@ public class SectionLockService {
         return component;
     }
 
+    public boolean hasRevisionTask(ProjectComponent component, Long submissionId) {
+        return tasks.findActiveSectionTasksForUpdate(component.getProject().getId(), component.getId())
+                .stream().anyMatch(task -> !task.isArchived()
+                        && task.getFeedback_id() != null
+                        && task.getFeedback_id().getSourceSubmission() != null
+                        && Objects.equals(task.getFeedback_id().getSourceSubmission().getId(), submissionId));
+    }
+
     public int countUnfinishedTasks(
             ProjectComponent component
     ) {

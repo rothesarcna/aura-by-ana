@@ -141,16 +141,9 @@ export default function Notifications() {
       navigate(destination);
     });
 
-  const markVisibleAsRead = () =>
+  const markAllAsRead = () =>
     execute(async () => {
-      const ids = items
-        .filter((notification) => !notification.read)
-        .map((notification) => notification.id);
-
-      if (!ids.length) return;
-
-      const result =
-        await actions.markNotificationsRead(ids);
+      const result = await actions.markAllRead();
 
       if (result !== true) {
         throw new Error(
@@ -174,13 +167,13 @@ export default function Notifications() {
           className="btn ghost small"
           disabled={
             busy ||
-            !items.some((notification) => !notification.read)
+            !(data.notifications || []).some((notification) => !notification.read)
           }
-          onClick={markVisibleAsRead}
+          onClick={markAllAsRead}
         >
           {busy
             ? "Updating..."
-            : "Mark visible as read"}
+            : "Mark all as read"}
         </button>
       </header>
 

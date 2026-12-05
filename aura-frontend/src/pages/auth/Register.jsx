@@ -7,6 +7,7 @@ import auraV2Logo from "../../assets/aura_v2.png";
 import anaLogo from "../../assets/ana.png";
 
 import "./Auth.css";
+import PasswordInput from "./PasswordInput";
 import AccountType from "./AccountType";
 
 const initialForm = {
@@ -44,7 +45,7 @@ export default function Register() {
       e.fullName = "Full name is required.";
 
     if (!form.studentId.trim())
-      e.studentId = "Student ID is required.";
+      e.studentId = role === "adviser" ? "Instructor ID Number is required." : "ID Number is required.";
 
     if (!/^\S+@\S+\.\S+$/.test(form.email))
       e.email = "Enter a valid email.";
@@ -109,7 +110,7 @@ export default function Register() {
     <div className="auth-field" key={name}>
       <label htmlFor={name}>{label}</label>
 
-      <input
+      {type === "password" ? <PasswordInput id={name} name={name} value={form[name]} placeholder={placeholder} onChange={handleChange} className={errors[name] ? "invalid" : ""} /> : <input
         id={name}
         name={name}
         type={type}
@@ -117,7 +118,7 @@ export default function Register() {
         placeholder={placeholder}
         onChange={handleChange}
         className={errors[name] ? "invalid" : ""}
-      />
+      />}
 
       {errors[name] && (
         <span className="auth-error">{errors[name]}</span>
@@ -336,8 +337,8 @@ export default function Register() {
             {renderField(
               "studentId",
               role === "adviser"
-                ? "Instructor ID"
-                : "Student ID",
+                ? "Instructor ID Number"
+                : "ID Number",
               "text",
               role === "adviser"
                 ? "Faculty ID"

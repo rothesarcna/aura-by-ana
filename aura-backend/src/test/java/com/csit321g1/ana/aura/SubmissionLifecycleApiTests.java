@@ -306,6 +306,25 @@ class SubmissionLifecycleApiTests {
 
     private Long currentSubmissionId;
 
+    private void completeLatestSubmissionRevision() throws Exception {
+        assertNotNull(currentSubmissionId);
+        MvcResult feedback = request(get(projectPath() + "/feedback"), owner, null, 200);
+        java.util.List<Number> ids = com.jayway.jsonpath.JsonPath.read(
+                feedback.getResponse().getContentAsString(),
+                "$[?(@.sourceSubmissionId == " + currentSubmissionId + ")].id");
+        assertEquals(1, ids.size(), "Expected feedback for the latest submission");
+        Long taskId = readId(request(
+                post(projectPath() + "/feedback/" + ids.get(0).longValue() + "/tasks"),
+                owner,
+                """
+                {"title":"Address latest submission feedback","description":"Complete required revisions","status":"To Do","priority":"Medium"}
+                """, 201));
+        request(patch(projectPath() + "/tasks/" + taskId + "/status"), owner,
+                """
+                {"status":"Done"}
+                """, 200);
+    }
+
     private MvcResult submit(
             Account account,
             int expected
@@ -624,6 +643,8 @@ class SubmissionLifecycleApiTests {
                 "Organize related studies by theme.",
                 200
         );
+
+        completeLatestSubmissionRevision();
 
         submit(owner, 201);
 
@@ -1139,6 +1160,8 @@ class SubmissionLifecycleApiTests {
         );
 
         assertReviewFeedbackCount(1);
+
+        completeLatestSubmissionRevision();
 
         Long secondSubmissionId = readId(
                 submit(owner, 201)
@@ -1844,6 +1867,8 @@ class SubmissionLifecycleApiTests {
                 200
         );
 
+        completeLatestSubmissionRevision();
+
         Long latestId = readId(submit(owner, 201));
 
         assertNotEquals(firstId, latestId);
@@ -2091,6 +2116,8 @@ class SubmissionLifecycleApiTests {
                 "External Adviser",
                 200
         );
+
+        completeLatestSubmissionRevision();
 
         Long latestId = readId(submit(owner, 201));
 
