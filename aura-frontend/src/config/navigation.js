@@ -102,6 +102,7 @@ export const PROJECT_NAV = [
         scope: "project",
         views: [
           { id: "pending", label: "Pending Revisions" },
+          { id: "awaiting-review", label: "Awaiting Review" },
           { id: "submitted", label: "Submitted Revisions" },
           { id: "under-review", label: "Under Review" },
           { id: "for-revision", label: "For Revision" },
@@ -346,7 +347,7 @@ export const PROJECT_SIDEBAR = [
 ========================================== */
 
 export const INSTRUCTOR_PROJECT_SIDEBAR = [
-  { heading: "Supervision", items: [OVERVIEW_ITEM, { ...SUBMISSIONS_ITEM, label: "Review Queue", to: "/dashboard/revisions/submitted", desc: "Review submitted academic work and record review decisions." }, SECTIONS_ITEM, ACTIONS_ITEM, FEEDBACK_ITEM, RESOURCES_ITEM, HISTORY_ITEM, TEAM_ITEM, { ...SETTINGS_ITEM, label: "Project Information", desc: "View project details, deadlines and academic status." }] },
+  { heading: "Supervision", items: [OVERVIEW_ITEM, { ...SUBMISSIONS_ITEM, label: "Review Queue", to: "/dashboard/revisions/awaiting-review", desc: "Review submitted academic work and record review decisions." }, SECTIONS_ITEM, ACTIONS_ITEM, FEEDBACK_ITEM, RESOURCES_ITEM, HISTORY_ITEM, TEAM_ITEM, { ...SETTINGS_ITEM, label: "Project Information", desc: "View project details, deadlines and academic status." }] },
 ];
 
 /* ==========================================

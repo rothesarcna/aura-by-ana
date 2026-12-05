@@ -22,7 +22,14 @@ import {
   sectionDetailsRoute,
 } from "../../utils/sectionNavigation";
 
+const REVIEW_STATUSES = [
+  "Submitted",
+  "Under Review",
+  "Resubmitted",
+];
+
 const VIEW_STATUS = {
+  "awaiting-review": "Awaiting Review",
   pending: "Pending",
   submitted: "Submitted",
   "under-review": "Under Review",
@@ -258,7 +265,14 @@ export default function Revisions({ view }) {
 
   const permissions = usePermissions();
 
-  const revisions = data.revisions || [];
+  const revisions = (data.revisions || []).filter((revision) =>
+    (data.components || []).some(
+      (component) =>
+        sameId(component.id, revision.componentId || revision.id) &&
+        component.archived !== true &&
+        component.active !== false
+    )
+  );
 
   const [search, setSearch] = useState("");
 
@@ -291,7 +305,10 @@ export default function Revisions({ view }) {
       return (
         component &&
         component.archived !== true &&
-        (!status || revision.status === status) &&
+        (!status ||
+          (status === "Awaiting Review"
+            ? REVIEW_STATUSES.includes(revision.status)
+            : revision.status === status)) &&
         (!searchTerm ||
           [component.name, component.description]
             .filter(Boolean)
@@ -308,12 +325,7 @@ export default function Revisions({ view }) {
     });
 
   const awaitingReview = revisions.filter(
-    (revision) =>
-      [
-        "Submitted",
-        "Resubmitted",
-        "Under Review",
-      ].includes(revision.status)
+    (revision) => REVIEW_STATUSES.includes(revision.status)
   ).length;
 
   const forRevision = revisions.filter(
@@ -351,7 +363,7 @@ export default function Revisions({ view }) {
             {awaitingReview}
           </div>
           <small className="muted">
-            Submitted and under review
+            Submitted, under review and resubmitted
           </small>
         </Card>
 

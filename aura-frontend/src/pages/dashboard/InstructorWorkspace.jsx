@@ -23,6 +23,7 @@ import "./StudentWorkspace.css";
 import "./InstructorWorkspace.css";
 
 const ROUTES = {
+  awaitingReview: "/dashboard/revisions/awaiting-review",
   sections: "/dashboard/components/list",
   submitted: "/dashboard/revisions/submitted",
   underReview: "/dashboard/revisions/under-review",
@@ -188,16 +189,7 @@ export default function InstructorWorkspace({
         )
       : 0;
 
-  const primaryReviewRoute =
-    actionableReviews.length > 0
-      ? reviewRoute(
-          actionableReviews[0].status
-        )
-      : reviewQueue.length > 0
-        ? reviewRoute(
-            reviewQueue[0].status
-          )
-        : ROUTES.submitted;
+  const primaryReviewRoute = ROUTES.awaitingReview;
 
   const primaryAction =
     actionableReviews.length > 0

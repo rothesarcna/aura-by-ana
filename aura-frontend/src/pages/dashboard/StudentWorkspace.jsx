@@ -22,6 +22,7 @@ import {
 import "./StudentWorkspace.css";
 
 const ROUTES = {
+  awaitingReview: "/dashboard/revisions/awaiting-review",
   sections: "/dashboard/components/list",
   tasks: "/dashboard/team/tasks",
   feedback: "/dashboard/feedback/all",
@@ -271,19 +272,7 @@ export default function StudentWorkspace({
         )
       : 0;
 
-  const reviewRoute =
-    awaitingReview.some(
-      (component) =>
-        component.status === "Submitted"
-    )
-      ? ROUTES.submitted
-      : awaitingReview.some(
-            (component) =>
-              component.status ===
-              "Resubmitted"
-          )
-        ? ROUTES.resubmitted
-        : ROUTES.review;
+  const reviewRoute = ROUTES.awaitingReview;
 
   const submissionRoute =
     readyToSubmit.some(
