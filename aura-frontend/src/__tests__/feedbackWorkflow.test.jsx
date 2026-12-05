@@ -979,6 +979,19 @@ describe("submission-generated feedback integration", () => {
 
     openSectionWorkspace();
 
+    const panelUser = userEvent.setup();
+
+    const submissionPanel = await screen.findByRole(
+      "button",
+      {
+        name: /^Submission & Review/i,
+      }
+    );
+
+    if (submissionPanel.getAttribute("aria-expanded") !== "true") {
+      await panelUser.click(submissionPanel);
+    }
+
     const link =
       await screen.findByRole(
         "link",
@@ -1066,6 +1079,19 @@ describe("submission-generated feedback integration", () => {
       );
 
     openSectionWorkspace();
+
+    const panelUser = userEvent.setup();
+
+    const submissionPanel = await screen.findByRole(
+      "button",
+      {
+        name: /^Submission & Review/i,
+      }
+    );
+
+    if (submissionPanel.getAttribute("aria-expanded") !== "true") {
+      await panelUser.click(submissionPanel);
+    }
 
     const link =
       await screen.findByRole(

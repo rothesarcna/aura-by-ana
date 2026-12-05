@@ -1122,6 +1122,14 @@ describe("revision workflow", () => {
       new URLSearchParams(window.location.search).get("id")
     ).toBe(String(component.id));
 
+    const tasksPanel = await screen.findByRole("button", {
+      name: /^Next Actions/i,
+    });
+
+    if (tasksPanel.getAttribute("aria-expanded") !== "true") {
+      await ui.click(tasksPanel);
+    }
+
     await screen.findByRole("link", {
       name: "Manage next actions",
     });

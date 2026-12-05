@@ -1,5 +1,6 @@
 import { sectionRoute } from "../../utils/sectionNavigation";
 import { Link } from "react-router-dom";
+import { useState, useEffect } from "react";
 
 import {
   Card,
@@ -10,6 +11,7 @@ import {
 } from "../ui";
 
 import SubmissionPanel from "./SubmissionPanel";
+import TaskStatusControl from "./TaskStatusControl";
 import "./SectionWorkspace.css";
 
 const sameId = (a, b) =>
@@ -137,21 +139,6 @@ function getGuidance(
   };
 }
 
-function WorkspaceLink({ href, children }) {
-  if (href.startsWith("#")) {
-    return (
-      <a className="btn ghost small" href={href}>
-        {children}
-      </a>
-    );
-  }
-
-  return (
-    <Link className="btn ghost small" to={href}>
-      {children}
-    </Link>
-  );
-}
 
 function Metric({ label, value, description }) {
   return (
@@ -220,6 +207,66 @@ function FeedbackRecord({ item }) {
 
       <StatusBadge status={item.status} />
     </>
+  );
+}
+
+function GuidedPanel({
+  id,
+  title,
+  summary,
+  expanded,
+  onToggle,
+  children,
+}) {
+  return (
+    <section
+      id={id}
+      style={{
+        border: "1px solid var(--border, #e7ece8)",
+        borderRadius: "16px",
+        overflow: "hidden",
+      }}
+    >
+      <button
+        type="button"
+        className="btn ghost"
+        aria-expanded={expanded}
+        aria-controls={`${id}-content`}
+        onClick={onToggle}
+        style={{
+          width: "100%",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "12px",
+          padding: "16px",
+          textAlign: "left",
+          border: 0,
+        }}
+      >
+        <span>
+          <strong>{title}</strong>
+          <small
+            className="muted"
+            style={{ display: "block" }}
+          >
+            {summary}
+          </small>
+        </span>
+
+        <span aria-hidden="true">
+          {expanded ? "−" : "+"}
+        </span>
+      </button>
+
+      <div
+        id={`${id}-content`}
+        hidden={!expanded}
+        style={expanded ? { padding: "12px" } : undefined}
+      >
+        {children}
+      </div>
+    </section>
   );
 }
 
@@ -308,6 +355,27 @@ export default function SectionWorkspace({
     openTasks,
     unplannedFeedback
   );
+
+  const recommendedPanel =
+    guidance.href?.includes("section-tasks") ||
+    guidance.href?.includes("/team/tasks")
+      ? "section-tasks"
+      : guidance.href?.includes("section-feedback")
+        ? "section-feedback"
+        : "section-submissions";
+
+  const [expandedPanel, setExpandedPanel] =
+    useState(recommendedPanel);
+
+  useEffect(() => {
+    setExpandedPanel(recommendedPanel);
+  }, [componentId, recommendedPanel]);
+
+  const togglePanel = (id) => {
+    setExpandedPanel((current) =>
+      current === id ? null : id
+    );
+  };
 
   const assigneeName = (task) =>
     task.assigneeName ||
@@ -400,33 +468,33 @@ export default function SectionWorkspace({
               </p>
 
               {guidance.href && (
-                <WorkspaceLink href={guidance.href}>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    setExpandedPanel(recommendedPanel);
+                    requestAnimationFrame(() => {
+                      document
+                        .getElementById(recommendedPanel)
+                        ?.scrollIntoView({
+                          behavior: "smooth",
+                          block: "start",
+                        });
+                    });
+                  }}
+                >
                   {guidance.label}
-                </WorkspaceLink>
+                </button>
               )}
             </div>
           </Card>
 
-      <nav
-        className="sx-navigation"
-        aria-label="Section workspace navigation"
-      >
-        <a href="#section-overview">Overview</a>
-        <a href="#section-submissions">Submissions</a>
-        <a href="#section-feedback">Feedback</a>
-        <a href="#section-tasks">Next Actions</a>
-        <a href="#section-resources">Resources</a>
-        <a href="#section-history">Activity</a>
-      </nav>
+
 
       <section id="section-overview">
         <div className="sx-metrics">
 
-          <Metric
-            label="Revision tasks"
-            value={`${completedTasks}/${totalTasks}`}
-            description={`${openTasks} remaining`}
-          />
+
 
           <Metric
             label="Open feedback"
@@ -474,13 +542,28 @@ export default function SectionWorkspace({
         </div>
       </section>
 
-      <section id="section-submissions">
+      <GuidedPanel
+        id="section-submissions"
+        title="Submission & Review"
+        summary={component.status}
+        expanded={expandedPanel === "section-submissions"}
+        onToggle={() => togglePanel("section-submissions")}
+      >
+
         <SubmissionPanel component={component} />
-      </section>
+
+      </GuidedPanel>
 
       <div className="sx-grid">
         <div className="sx-column">
-        <section id="section-feedback">
+        <GuidedPanel
+        id="section-feedback"
+        title="Feedback"
+        summary={`${academicFeedback.length} records`}
+        expanded={expandedPanel === "section-feedback"}
+        onToggle={() => togglePanel("section-feedback")}
+      >
+
           <Card title="Academic feedback">
             <p className="muted">
               Current instructions and comments associated
@@ -513,10 +596,18 @@ export default function SectionWorkspace({
               )}
             </div>
           </Card>
-        </section>
 
-        <section id="section-clarifications">
-          <Card title="Clarifications">
+      </GuidedPanel>
+
+        <GuidedPanel
+        id="section-clarifications"
+        title="Clarifications"
+        summary={`${clarifications.length} requests`}
+        expanded={expandedPanel === "section-clarifications"}
+        onToggle={() => togglePanel("section-clarifications")}
+      >
+
+          <Card>
             <p className="muted">
               Questions and responses related to this
               section's academic requirements.
@@ -539,13 +630,21 @@ export default function SectionWorkspace({
               </Link>
             </div>
           </Card>
-        </section>
+
+      </GuidedPanel>
 
         </div>
 
         <div className="sx-column">
-        <section id="section-tasks">
-          <Card title="Next Actions">
+        <GuidedPanel
+        id="section-tasks"
+        title="Next Actions"
+        summary={`${completedTasks} of ${totalTasks} completed`}
+        expanded={expandedPanel === "section-tasks"}
+        onToggle={() => togglePanel("section-tasks")}
+      >
+
+          <Card>
             <p className="muted">
               Revision tasks associated with this section.
             </p>
@@ -592,7 +691,14 @@ export default function SectionWorkspace({
                     )}
                   </div>
 
-                  <StatusBadge status={task.status} />
+                  <TaskStatusControl
+                    task={task}
+                    component={component}
+                    permissions={permissions}
+                    readOnlyContent={
+                      <StatusBadge status={task.status} />
+                    }
+                  />
                 </>
               )}
             />
@@ -608,9 +714,17 @@ export default function SectionWorkspace({
               </Link>
             </div>
           </Card>
-        </section>
 
-        <section id="section-resources">
+      </GuidedPanel>
+
+        <GuidedPanel
+        id="section-resources"
+        title="Resources"
+        summary={`${files.length} connected records`}
+        expanded={expandedPanel === "section-resources"}
+        onToggle={() => togglePanel("section-resources")}
+      >
+
           <Card title="Connected files & links">
             <p className="muted">
               Supporting documents and references
@@ -647,14 +761,22 @@ export default function SectionWorkspace({
               </Link>
             </div>
           </Card>
-        </section>
+
+      </GuidedPanel>
         </div>
       </div>
 
 
 
-      <section id="section-history">
-        <Card title="Section activity & history">
+      <GuidedPanel
+        id="section-history"
+        title="Activity & History"
+        summary={`${history.length} recorded events`}
+        expanded={expandedPanel === "section-history"}
+        onToggle={() => togglePanel("section-history")}
+      >
+
+        <Card>
           <p className="muted">
             Recorded changes, feedback, revisions and
             academic review events for this section.
@@ -699,7 +821,8 @@ export default function SectionWorkspace({
             </Link>
           </div>
         </Card>
-      </section>
+
+      </GuidedPanel>
     </div>
   );
 }

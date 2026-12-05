@@ -5,6 +5,7 @@ import { validateTaskCreation } from "../../utils/feedbackLifecycle";
 
 import { useEffect, useState } from "react";
 import { useProject } from "../../context/ProjectContext";
+import TaskStatusControl from "../../components/common/TaskStatusControl";
 
 import {
   Card,
@@ -1023,21 +1024,12 @@ function TaskRow({ task, permissions }) {
     Boolean(component) &&
     permissions.canUpdateTask(task);
 
-  const canUpdateStatus =
-    canUpdate &&
-    (!approved || task.status !== "Done");
 
   const canArchive =
     Boolean(component) &&
     !approved &&
     permissions.canDeleteTask;
 
-  const allowedStatuses = TASK_STATUSES.filter(
-    (status) =>
-      !approved ||
-      status === task.status ||
-      status === "Done"
-  );
 
   const canAssign =
     permissions.canAssignOthers;
@@ -1055,18 +1047,6 @@ function TaskRow({ task, permissions }) {
       actions.updateTask(task.id, patch)
     );
 
-  const updateStatus = (status) => {
-    if (
-      !canUpdateStatus ||
-      !allowedStatuses.includes(status)
-    ) {
-      return;
-    }
-
-    return execute(() =>
-      actions.setTaskStatus(task.id, status)
-    );
-  };
 
   const remove = async () => {
     if (!canArchive) return;
@@ -1220,27 +1200,13 @@ function TaskRow({ task, permissions }) {
         </td>
 
         <td>
-          {canUpdateStatus ? (
-            <select
-              aria-label={`Status for ${task.title}`}
-              value={task.status}
-              disabled={busy}
-              onChange={(event) =>
-                updateStatus(event.target.value)
-              }
-            >
-              {allowedStatuses.map((status) => (
-                <option
-                  key={status}
-                  value={status}
-                >
-                  {status}
-                </option>
-              ))}
-            </select>
-          ) : (
-            task.status
-          )}
+          <TaskStatusControl
+            task={task}
+            component={component}
+            permissions={permissions}
+            disabled={busy}
+            execute={execute}
+          />
         </td>
 
         <td>

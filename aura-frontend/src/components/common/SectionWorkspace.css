@@ -111,42 +111,13 @@
    SECTION NAVIGATION
 ========================================== */
 
-.sx-navigation {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 8px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm, 14px);
-}
-
-.sx-navigation a {
-  padding: 10px 14px;
-  border-radius: 9px;
-  font-size: 13px;
-  font-weight: 600;
-  text-decoration: none;
-  color: var(--muted);
-  transition:
-    background 150ms ease,
-    color 150ms ease;
-}
-
-.sx-navigation a:hover,
-.sx-navigation a:focus-visible {
-  background: var(--primary-soft);
-  color: var(--text);
-}
-
 /* ==========================================
    METRICS
 ========================================== */
 
 .sx-metrics {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
   margin-bottom: 20px;
 }
@@ -334,12 +305,7 @@ a.sx-record-title:hover {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .sx-navigation {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-  }
-
-  .sx-navigation a {
+.sx-navigation a {
     flex-shrink: 0;
     white-space: nowrap;
   }
@@ -403,7 +369,7 @@ a.sx-record-title:hover {
 }
 
 .sx-workspace .sx-metrics {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   margin-bottom: 16px;
 }
 
@@ -421,10 +387,6 @@ a.sx-record-title:hover {
 
 .sx-workspace .sx-guidance {
   gap: 10px;
-}
-
-.sx-workspace .sx-navigation a {
-  white-space: nowrap;
 }
 
 @media (max-width: 760px) {

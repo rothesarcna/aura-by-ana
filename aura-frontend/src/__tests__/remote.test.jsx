@@ -666,15 +666,51 @@ describe("server-backed dashboard", () => {
       new URLSearchParams(window.location.search).get("id")
     ).toBe(String(component.id));
 
-    await ui.type(
+    const submissionPanel = await screen.findByRole(
+      "button",
+      {
+        name: /^Submission & Review/i,
+      }
+    );
+
+    if (
+      submissionPanel.getAttribute("aria-expanded") !== "true"
+    ) {
+      await ui.click(submissionPanel);
+    }
+
+    expect(submissionPanel).toHaveAttribute(
+      "aria-expanded",
+      "true"
+    );
+
+    const submissionReference =
       await screen.findByLabelText(
         "Submission reference or document link"
-      ),
+      );
+
+    expect(submissionReference).toBeVisible();
+
+    await ui.type(
+      submissionReference,
       "https://example.com/prototype-v2"
     );
 
+    const submissionNotes =
+      screen.getByLabelText("Submission notes");
+
+    expect(submissionNotes).toBeVisible();
+
     await ui.type(
-      screen.getByLabelText("Submission notes"),
+      submissionNotes,
+      "Fixed the login bug."
+    );
+
+    expect(submissionReference).toHaveValue(
+      "https://example.com/prototype-v2"
+    );
+
+    expect(submissionNotes).toHaveValue(
       "Fixed the login bug."
     );
 
@@ -712,9 +748,26 @@ describe("server-backed dashboard", () => {
 
     reopen(`/dashboard/components/details?id=${component.id}`);
 
+    const historyPanel = await screen.findByRole(
+      "button",
+      {
+        name: /^Submission & Review/i,
+      }
+    );
+
+    if (
+      historyPanel.getAttribute("aria-expanded") !== "true"
+    ) {
+      await ui.click(historyPanel);
+    }
+
     expect(
       await screen.findByText("Submission History")
     ).toBeInTheDocument();
+
+    expect(
+      screen.getByText("Submission History")
+    ).toBeVisible();
 
     expect(
       screen.getByText(/^Version 1$/)
