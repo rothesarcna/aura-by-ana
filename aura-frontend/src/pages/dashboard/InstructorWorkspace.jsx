@@ -12,6 +12,11 @@ import {
   getProjectPermissions,
 } from "../../utils/projectPermissions";
 
+import {
+  sectionRoute,
+  sectionDetailsRoute,
+} from "../../utils/sectionNavigation";
+
 import "./StudentWorkspace.css";
 import "./InstructorWorkspace.css";
 
@@ -128,24 +133,6 @@ export default function InstructorWorkspace({
   const actionableReviews =
     reviewQueue.filter(
       permissions.canReviewComponent
-    );
-
-  const submittedSections =
-    reviewQueue.filter(
-      (component) =>
-        component.status === "Submitted"
-    );
-
-  const resubmittedSections =
-    reviewQueue.filter(
-      (component) =>
-        component.status === "Resubmitted"
-    );
-
-  const underReviewSections =
-    reviewQueue.filter(
-      (component) =>
-        component.status === "Under Review"
     );
 
   const revisionSections =
@@ -315,39 +302,35 @@ export default function InstructorWorkspace({
               </p>
             </div>
 
-            <span className="sw-heading-count">
-              {reviewQueue.length}
-            </span>
-          </div>
-
-          <div className="iw-review-summary">
-            <Link to={ROUTES.submitted}>
-              <strong>
-                {submittedSections.length}
-              </strong>
-              <small>Submitted</small>
-            </Link>
-
-            <Link to={ROUTES.underReview}>
-              <strong>
-                {underReviewSections.length}
-              </strong>
-              <small>Under Review</small>
-            </Link>
-
-            <Link to={ROUTES.resubmitted}>
-              <strong>
-                {resubmittedSections.length}
-              </strong>
-              <small>Resubmitted</small>
+            <Link to={primaryReviewRoute}>
+              View reviews →
             </Link>
           </div>
 
           {reviewQueue.length === 0 ? (
             <Empty text="No submissions are currently awaiting review." />
           ) : (
-            reviewQueue
-              .slice(0, 6)
+            [...reviewQueue]
+              .sort((a, b) => {
+                const actionableA =
+                  permissions.canReviewComponent(a) ? 0 : 1;
+
+                const actionableB =
+                  permissions.canReviewComponent(b) ? 0 : 1;
+
+                const revisedA =
+                  a.status === "Resubmitted" ? 0 : 1;
+
+                const revisedB =
+                  b.status === "Resubmitted" ? 0 : 1;
+
+                return actionableA - actionableB ||
+                  revisedA - revisedB ||
+                  (a.due || "9999-12-31").localeCompare(
+                    b.due || "9999-12-31"
+                  );
+              })
+              .slice(0, 5)
               .map((component) => {
                 const canReview =
                   permissions.canReviewComponent(
@@ -388,8 +371,8 @@ export default function InstructorWorkspace({
 
                     <Link
                       className="iw-review-action"
-                      to={reviewRoute(
-                        component.status
+                      to={sectionDetailsRoute(
+                        component.id
                       )}
                     >
                       {canReview
@@ -427,7 +410,10 @@ export default function InstructorWorkspace({
                 <Link
                   className="sw-task-row"
                   key={item.id}
-                  to={ROUTES.clarifications}
+                  to={sectionRoute(
+                    ROUTES.clarifications,
+                    item.componentId
+                  )}
                 >
                   <div className="sw-row-content">
                     <strong className="iw-clamp">
@@ -503,13 +489,21 @@ export default function InstructorWorkspace({
           {pendingTasks.length === 0 ? (
             <Empty text="No outstanding revision tasks." />
           ) : (
-            pendingTasks
-              .slice(0, 5)
+            [...pendingTasks]
+              .sort((a, b) =>
+                (a.due || "9999-12-31").localeCompare(
+                  b.due || "9999-12-31"
+                )
+              )
+              .slice(0, 3)
               .map((task) => (
                 <Link
                   className="sw-task-row"
                   key={task.id}
-                  to={ROUTES.tasks}
+                  to={sectionRoute(
+                    ROUTES.tasks,
+                    task.componentId
+                  )}
                 >
                   <div className="sw-row-content">
                     <strong>
@@ -545,7 +539,7 @@ export default function InstructorWorkspace({
         <section className="card sw-card">
           <div className="sw-card-heading">
             <div>
-              <h3>Academic Progress</h3>
+              <h3>Section Progress</h3>
 
               <p className="muted">
                 Monitor section completion.
@@ -559,7 +553,7 @@ export default function InstructorWorkspace({
 
           <div className="sw-overall-progress">
             <div className="sw-progress-label">
-              <span>Overall project progress</span>
+              <span>Average section work progress</span>
 
               <strong>{overall}%</strong>
             </div>
@@ -567,23 +561,8 @@ export default function InstructorWorkspace({
             <ProgressBar value={overall} />
 
             <small className="muted">
-              Average section progress
+              Work progress is separate from academic approval.
             </small>
-          </div>
-
-          <div className="sw-approval-summary">
-            <div className="sw-progress-label">
-              <span>Section approvals</span>
-
-              <strong>
-                {approvedSections.length} /{" "}
-                {components.length}
-              </strong>
-            </div>
-
-            <ProgressBar
-              value={approvalPercentage}
-            />
           </div>
 
           {components.length === 0 ? (
@@ -592,30 +571,32 @@ export default function InstructorWorkspace({
             components
               .slice(0, 5)
               .map((component) => (
-                <div
-                  className="sw-section-row"
+                <Link
+                  className="sw-task-row"
                   key={component.id}
+                  to={sectionDetailsRoute(component.id)}
                 >
-                  <div className="sw-section-title">
+                  <div className="sw-row-content">
                     <strong>
                       {component.name}
                     </strong>
 
-                    <StatusBadge
-                      status={component.status}
-                    />
-                  </div>
-
-                  <div className="sw-section-progress">
-                    <ProgressBar
-                      value={component.progress}
-                    />
-
-                    <small>
-                      {component.progress}%
+                    <small className="muted">
+                      {component.progress}% work progress
                     </small>
                   </div>
-                </div>
+
+                  <StatusBadge
+                    status={component.status}
+                  />
+
+                  <span
+                    className="sw-arrow"
+                    aria-hidden="true"
+                  >
+                    →
+                  </span>
+                </Link>
               ))
           )}
         </section>
@@ -641,7 +622,7 @@ export default function InstructorWorkspace({
           <Empty text="No recent project activities." />
         ) : (
           history
-            .slice(0, 5)
+            .slice(0, 3)
             .map((entry) => (
               <CommitRow
                 key={entry.id}

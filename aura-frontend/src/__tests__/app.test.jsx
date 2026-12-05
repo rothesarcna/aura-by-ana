@@ -987,15 +987,33 @@ describe("revision workflow", () => {
 
     reopen("/dashboard/revisions/for-revision");
 
-    for (const task of incompleteTasks) {
-      const checkbox = await screen.findByRole(
-        "checkbox",
-        {
-          name: `Complete ${task.title}`,
-        }
-      );
+    const revisionCard = await screen.findByRole("article", {
+      name: component.name,
+    });
 
-      await ui.click(checkbox);
+    await ui.click(
+      within(revisionCard).getByRole("link", {
+        name: "View next actions",
+      })
+    );
+
+    expect(window.location.pathname).toBe(
+      "/dashboard/team/tasks"
+    );
+
+    expect(
+      new URLSearchParams(window.location.search).get("componentId")
+    ).toBe(String(component.id));
+
+    for (const task of incompleteTasks) {
+      const status = await screen.findByRole("combobox", {
+        name: `Status for ${task.title}`,
+      });
+
+      expect(status).toBeEnabled();
+      expect(status).not.toHaveValue("Done");
+
+      await ui.selectOptions(status, "Done");
 
       await waitFor(() => {
         expect(
@@ -1005,18 +1023,32 @@ describe("revision workflow", () => {
         ).toBe("Done");
 
         expect(
-          screen.getByRole("checkbox", {
-            name: `Complete ${task.title}`,
+          screen.getByRole("combobox", {
+            name: `Status for ${task.title}`,
           })
-        ).toBeChecked();
+        ).toHaveValue("Done");
       });
     }
 
+    reopen("/dashboard/revisions/for-revision");
+
+    const readyCard = await screen.findByRole("article", {
+      name: component.name,
+    });
+
     await ui.click(
-      await screen.findByRole("link", {
+      within(readyCard).getByRole("link", {
         name: "Resubmit work",
       })
     );
+
+    expect(window.location.pathname).toBe(
+      "/dashboard/components/details"
+    );
+
+    expect(
+      new URLSearchParams(window.location.search).get("id")
+    ).toBe(String(component.id));
 
     await ui.type(
       await screen.findByLabelText(
@@ -1070,10 +1102,56 @@ describe("revision workflow", () => {
 
     expect(tasks.length).toBeGreaterThan(0);
 
-    for (const task of tasks) {
+    const ui = userEvent.setup();
+
+    const card = await screen.findByRole("article", {
+      name: component.name,
+    });
+
+    await ui.click(
+      within(card).getByRole("link", {
+        name: component.name,
+      })
+    );
+
+    expect(window.location.pathname).toBe(
+      "/dashboard/components/details"
+    );
+
+    expect(
+      new URLSearchParams(window.location.search).get("id")
+    ).toBe(String(component.id));
+
+    await screen.findByRole("link", {
+      name: "Manage next actions",
+    });
+
+    const taskSection = document.getElementById("section-tasks");
+
+    expect(taskSection).toBeInTheDocument();
+
+    for (const task of tasks.filter(item => !item.archived)) {
       expect(
-        await screen.findByRole("checkbox", { name: `Complete ${task.title}` })
+        within(taskSection).getByText(task.title, {
+          selector: "strong",
+        })
       ).toBeInTheDocument();
+    }
+
+    const unrelatedTasks = server.tasks.filter(
+      task =>
+        task.projectId === TEST_PROJECT_ID &&
+        task.componentId !== component.id &&
+        !task.archived &&
+        !tasks.some(item => item.title === task.title)
+    );
+
+    for (const task of unrelatedTasks) {
+      expect(
+        within(taskSection).queryByText(task.title, {
+          selector: "strong",
+        })
+      ).not.toBeInTheDocument();
     }
   });
 });

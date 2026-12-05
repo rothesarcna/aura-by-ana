@@ -37,6 +37,12 @@ public class Notification {
     
     private Instant read_at;
 
+    @Column(name = "target_type", length = 30)
+    private String targetType;
+
+    @Column(name = "target_id")
+    private Long targetId;
+
     @PrePersist
     void onCreate() {
         createdAt = Instant.now();

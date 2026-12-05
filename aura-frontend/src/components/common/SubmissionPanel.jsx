@@ -317,6 +317,52 @@ function SubmissionContent({ component }) {
           {openTasks !== 1 ? "s" : ""}
         </p>
 
+        {latest && (
+          <div className="alert">
+            <strong>
+              Current submission — Version {latest.version}
+            </strong>
+
+            <p className="muted">
+              Submitted by {latest.submittedBy || "Unknown user"}
+              {latest.submittedAt
+                ? ` · ${formatDate(latest.submittedAt)}`
+                : ""}
+            </p>
+
+            {latest.reference && (
+              <div className="btn-row">
+                {/^https?:\/\//i.test(latest.reference) ? (
+                  <a
+                    className="btn ghost small"
+                    href={latest.reference}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Open latest submission
+                  </a>
+                ) : (
+                  <p style={{ overflowWrap: "anywhere" }}>
+                    {latest.reference}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {latest.notes && (
+              <p
+                style={{
+                  whiteSpace: "pre-wrap",
+                  overflowWrap: "anywhere",
+                }}
+              >
+                {latest.notes}
+              </p>
+            )}
+
+          </div>
+        )}
+
         {error && (
           <p
             role="alert"

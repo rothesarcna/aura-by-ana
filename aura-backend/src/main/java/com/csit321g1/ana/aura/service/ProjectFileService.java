@@ -174,7 +174,9 @@ public class ProjectFileService {
                 "DOCUMENT_ADDED",
                 ctx.user().getFullName()
                         + " added a document: "
-                        + file.getName()
+                        + file.getName(),
+                "RESOURCE",
+                file.getId()
         );
 
         return toResponse(ctx, file);
@@ -281,7 +283,9 @@ public class ProjectFileService {
                 "DOCUMENT_UPLOADED",
                 ctx.user().getFullName()
                         + " uploaded a file: "
-                        + file.getName()
+                        + file.getName(),
+                "RESOURCE",
+                file.getId()
         );
 
         return toResponse(ctx, file);
@@ -367,7 +371,9 @@ public class ProjectFileService {
                 "DOCUMENT_UPDATED",
                 ctx.user().getFullName()
                         + " updated a document: "
-                        + file.getName()
+                        + file.getName(),
+                "RESOURCE",
+                file.getId()
         );
 
         return toResponse(ctx, file);

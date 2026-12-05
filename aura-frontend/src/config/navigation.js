@@ -287,6 +287,7 @@ const SUBMISSIONS_ITEM = {
   to: "/dashboard/revisions/pending",
   match: (section) => section === "revisions",
   desc: "Submit academic work and track review decisions.",
+  tabs: [],
 };
 
 const RESOURCES_ITEM = {
@@ -491,6 +492,7 @@ export function getPageMeta(
   );
 
   const tabIds =
+    sectionId === "notifications" ? [] :
     item?.tabs ??
     section.views.map((entry) => entry.id);
 

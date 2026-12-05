@@ -415,7 +415,9 @@ public class FeedbackService {
                     + Text.snippet(
                             feedback.getText(),
                             80
-                    )
+                    ),
+                "FEEDBACK",
+                feedback.getId()
             );
         }
 

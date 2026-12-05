@@ -398,3 +398,118 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* UX-007A: Shared layout refinement */
+
+.student-workspace .sw-hero {
+  isolation: isolate;
+}
+
+.student-workspace .sw-hero::after {
+  z-index: 0;
+}
+
+.student-workspace .sw-hero > * {
+  position: relative;
+  z-index: 1;
+}
+
+.student-workspace .sw-hero-actions {
+  z-index: 2;
+}
+
+.student-workspace .hero-text p:last-child {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.student-workspace .sw-card h4 {
+  margin: 0 0 8px;
+}
+
+.student-workspace .sw-card-heading {
+  margin-bottom: 14px;
+}
+
+.student-workspace .sw-task-row,
+.student-workspace .sw-attention-row,
+.student-workspace .sw-deadline-row {
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+
+.student-workspace .sw-card-footer {
+  margin-top: 12px;
+  padding-top: 10px;
+}
+
+.student-workspace .sw-task-row:focus-visible,
+.student-workspace .sw-attention-row:focus-visible,
+.student-workspace .sw-deadline-row:focus-visible,
+.student-workspace .sw-metric:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+
+/* UX-007F: Responsive layout refinement */
+
+.student-workspace .sw-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+}
+
+.student-workspace .sw-progress-grid {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.student-workspace .sw-card,
+.student-workspace .sw-row-content {
+  min-width: 0;
+}
+
+.student-workspace .sw-card-heading {
+  flex-wrap: wrap;
+}
+
+.student-workspace .sw-card-heading a {
+  white-space: normal;
+}
+
+.student-workspace .sw-hero-actions {
+  position: relative;
+  z-index: 2;
+  max-width: 100%;
+}
+
+.student-workspace .sw-section-title {
+  flex-wrap: wrap;
+}
+
+.student-workspace .sw-metric-description {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 1050px) {
+  .student-workspace .sw-grid,
+  .student-workspace .sw-progress-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 600px) {
+  .student-workspace .sw-grid {
+    gap: 14px;
+  }
+
+  .student-workspace .sw-hero-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .student-workspace .sw-hero-actions a {
+    width: 100%;
+  }
+}

@@ -498,6 +498,10 @@ export const mapNotification = (n) => ({
   projectId: sid(n.projectId),
 
   projectTitle: n.projectTitle || "",
+
+  targetType: n.targetType || null,
+
+  targetId: sid(n.targetId),
 });
 
 // ==========================================

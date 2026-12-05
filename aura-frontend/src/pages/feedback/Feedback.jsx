@@ -753,7 +753,7 @@ function NextActions({
           text={
             readOnly
               ? "No actions are linked to this feedback history."
-              : "Turn this feedback into specific, trackable revision tasks."
+              : "Create revision tasks from this feedback using AI suggestions or manual entry."
           }
         />
       )}
@@ -1046,9 +1046,9 @@ function NextActions({
 
             <Link
               className="btn ghost"
-              to="/dashboard/team/tasks"
+              to={sectionRoute("/dashboard/team/tasks", feedback.componentId)}
             >
-              View all next actions
+              View section tasks
             </Link>
           </div>
         </form>
@@ -1057,9 +1057,9 @@ function NextActions({
       {(canCreate && creationMode !== "manual" || !canCreate && tasks.length > 0) && (
         <Link
           className="btn ghost small"
-          to="/dashboard/team/tasks"
+          to={sectionRoute("/dashboard/team/tasks", feedback.componentId)}
         >
-          View all next actions
+          View section tasks
         </Link>
       )}
     </Card>
@@ -2203,6 +2203,17 @@ function FeedbackDetailsContent({
           Back to feedback
         </Link>
 
+        {feedback.componentId && (
+          <Link
+            className="btn ghost"
+            to={`/dashboard/components/details?id=${encodeURIComponent(
+              feedback.componentId
+            )}`}
+          >
+            Open project section
+          </Link>
+        )}
+
         <label>
           Feedback
 
@@ -2417,6 +2428,12 @@ function FeedbackDetailsContent({
         </Card>
       )}
 
+      <NextActions
+        feedback={feedback}
+        chainIds={chainIds}
+        readOnly={superseded}
+      />
+
       {versions.length > 1 && (
         <Card title="Version history">
           {[...versions]
@@ -2473,11 +2490,7 @@ function FeedbackDetailsContent({
         </Card>
       )}
 
-      <NextActions
-        feedback={feedback}
-        chainIds={chainIds}
-        readOnly={superseded}
-      />
+
 
       <ChangesMade
         feedback={feedback}

@@ -36,7 +36,12 @@ const bySection = (items, componentId) =>
       sameId(item.componentId, componentId)
   );
 
-function getGuidance(component, permissions, openTasks) {
+function getGuidance(
+  component,
+  permissions,
+  openTasks,
+  unplannedFeedback
+) {
   const status = component.status;
 
   if (component.approvalConflict) {
@@ -81,6 +86,19 @@ function getGuidance(component, permissions, openTasks) {
       text: `${openTasks} unfinished task${openTasks === 1 ? "" : "s"} must be completed before resubmission.`,
       href: "#section-tasks",
       label: "View remaining tasks",
+    };
+  }
+
+  if (
+    status === "For Revision" &&
+    unplannedFeedback > 0 &&
+    permissions.canCreateTask
+  ) {
+    return {
+      title: "Review feedback and plan revisions",
+      text: `${unplannedFeedback} open feedback item(s) have no linked revision tasks. Review the comments and create actions where necessary.`,
+      href: "#section-feedback",
+      label: "Review feedback",
     };
   }
 
@@ -276,10 +294,19 @@ export default function SectionWorkspace({
     (item) => item.status === "Open"
   ).length;
 
+  const unplannedFeedback = academicFeedback.filter(
+    (item) =>
+      item.status === "Open" &&
+      !tasks.some((task) =>
+        sameId(task.feedbackId, item.id)
+      )
+  ).length;
+
   const guidance = getGuidance(
     component,
     permissions,
-    openTasks
+    openTasks,
+    unplannedFeedback
   );
 
   const assigneeName = (task) =>
@@ -296,11 +323,11 @@ export default function SectionWorkspace({
           className="btn ghost"
           to="/dashboard/components/list"
         >
-          ← Back to components
+          ← Back to Project Sections
         </Link>
 
         <label className="sx-selector">
-          Component
+          Project Section
 
           <select
             value={componentId}
@@ -364,26 +391,36 @@ export default function SectionWorkspace({
         </div>
       </section>
 
+<Card title="Recommended next step">
+            <div className="sx-guidance">
+              <h3>{guidance.title}</h3>
+
+              <p className="muted">
+                {guidance.text}
+              </p>
+
+              {guidance.href && (
+                <WorkspaceLink href={guidance.href}>
+                  {guidance.label}
+                </WorkspaceLink>
+              )}
+            </div>
+          </Card>
+
       <nav
         className="sx-navigation"
         aria-label="Section workspace navigation"
       >
         <a href="#section-overview">Overview</a>
+        <a href="#section-submissions">Submissions</a>
         <a href="#section-feedback">Feedback</a>
         <a href="#section-tasks">Next Actions</a>
-        <a href="#section-clarifications">Clarifications</a>
-        <a href="#section-submissions">Submissions</a>
         <a href="#section-resources">Resources</a>
         <a href="#section-history">Activity</a>
       </nav>
 
       <section id="section-overview">
         <div className="sx-metrics">
-          <Metric
-            label="Automatic progress"
-            value={`${progress}%`}
-            description="Calculated by the system"
-          />
 
           <Metric
             label="Revision tasks"
@@ -404,8 +441,8 @@ export default function SectionWorkspace({
           />
         </div>
 
-        <div className="sx-grid">
-          <Card title="Section progress">
+        <div className="sx-progress-layout">
+          <Card title="Section work progress">
             <div className="sx-progress">
               <strong>{progress}%</strong>
 
@@ -430,37 +467,19 @@ export default function SectionWorkspace({
               </p>
             )}
 
-            <div className="sx-approval">
-              <span>Adviser approval</span>
 
-              <StatusBadge
-                status={
-                  component.approval ||
-                  "Not Requested"
-                }
-              />
-            </div>
           </Card>
 
-          <Card title="Recommended next step">
-            <div className="sx-guidance">
-              <h3>{guidance.title}</h3>
 
-              <p className="muted">
-                {guidance.text}
-              </p>
-
-              {guidance.href && (
-                <WorkspaceLink href={guidance.href}>
-                  {guidance.label}
-                </WorkspaceLink>
-              )}
-            </div>
-          </Card>
         </div>
       </section>
 
+      <section id="section-submissions">
+        <SubmissionPanel component={component} />
+      </section>
+
       <div className="sx-grid">
+        <div className="sx-column">
         <section id="section-feedback">
           <Card title="Academic feedback">
             <p className="muted">
@@ -487,7 +506,7 @@ export default function SectionWorkspace({
               {permissions.canRecordFeedback && (
                 <Link
                   className="btn small"
-                  to={`/dashboard/feedback/add?componentId=${componentId}`}
+                  to={sectionRoute("/dashboard/feedback/add", componentId)}
                 >
                   Record feedback
                 </Link>
@@ -496,6 +515,35 @@ export default function SectionWorkspace({
           </Card>
         </section>
 
+        <section id="section-clarifications">
+          <Card title="Clarifications">
+            <p className="muted">
+              Questions and responses related to this
+              section's academic requirements.
+            </p>
+
+            <RecordList
+              items={clarifications}
+              empty="No clarification requests yet."
+              render={(item) => (
+                <FeedbackRecord item={item} />
+              )}
+            />
+
+            <div className="sx-actions">
+              <Link
+                className="btn ghost small"
+                to={sectionRoute("/dashboard/feedback/clarifications", componentId)}
+              >
+                Clarification tracker
+              </Link>
+            </div>
+          </Card>
+        </section>
+
+        </div>
+
+        <div className="sx-column">
         <section id="section-tasks">
           <Card title="Next Actions">
             <p className="muted">
@@ -537,7 +585,7 @@ export default function SectionWorkspace({
                     {task.feedbackId && (
                       <Link
                         className="sx-inline-link"
-                        to={`/dashboard/feedback/details?id=${task.feedbackId}`}
+                        to={sectionRoute(`/dashboard/feedback/details?id=${encodeURIComponent(task.feedbackId)}`, componentId)}
                       >
                         View related feedback
                       </Link>
@@ -557,32 +605,6 @@ export default function SectionWorkspace({
                 {permissions.canCreateTask
                   ? "Manage next actions"
                   : "View revision tasks"}
-              </Link>
-            </div>
-          </Card>
-        </section>
-
-        <section id="section-clarifications">
-          <Card title="Clarifications">
-            <p className="muted">
-              Questions and responses related to this
-              section's academic requirements.
-            </p>
-
-            <RecordList
-              items={clarifications}
-              empty="No clarification requests yet."
-              render={(item) => (
-                <FeedbackRecord item={item} />
-              )}
-            />
-
-            <div className="sx-actions">
-              <Link
-                className="btn ghost small"
-                to={sectionRoute("/dashboard/feedback/clarifications", componentId)}
-              >
-                Clarification tracker
               </Link>
             </div>
           </Card>
@@ -614,40 +636,6 @@ export default function SectionWorkspace({
             />
 
             <div className="sx-actions">
-              {permissions.canAccess && (
-                <>
-                  <Link
-                    className="btn ghost small"
-                    to={sectionRoute(
-                      "/dashboard/files/uploaded",
-                      componentId
-                    )}
-                  >
-                    Upload file
-                  </Link>
-
-                  <Link
-                    className="btn ghost small"
-                    to={sectionRoute(
-                      "/dashboard/files/links",
-                      componentId
-                    )}
-                  >
-                    Add document link
-                  </Link>
-
-                  <Link
-                    className="btn ghost small"
-                    to={sectionRoute(
-                      "/dashboard/files/references",
-                      componentId
-                    )}
-                  >
-                    Add reference
-                  </Link>
-                </>
-              )}
-
               <Link
                 className="btn ghost small"
                 to={sectionRoute(
@@ -660,11 +648,10 @@ export default function SectionWorkspace({
             </div>
           </Card>
         </section>
+        </div>
       </div>
 
-      <section id="section-submissions">
-        <SubmissionPanel component={component} />
-      </section>
+
 
       <section id="section-history">
         <Card title="Section activity & history">
@@ -674,7 +661,7 @@ export default function SectionWorkspace({
           </p>
 
           <RecordList
-            items={history.slice(0, 10)}
+            items={history.slice(0, 5)}
             empty="No recorded section activity yet."
             render={(item) => (
               <>

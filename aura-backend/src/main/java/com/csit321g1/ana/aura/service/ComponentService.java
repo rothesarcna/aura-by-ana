@@ -706,7 +706,9 @@ public class ComponentService {
                 "\""
                         + c.getName()
                         + "\" is now "
-                        + after.getLabel()
+                        + after.getLabel(),
+                "SECTION",
+                c.getId()
         );
 
         return snapshots.load(ctx.project())

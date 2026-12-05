@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { filterSectionRecords } from "../../utils/sectionNavigation";
 import { useSectionContext } from "../../components/common/SectionContextBar";
 import { validateTaskCreation } from "../../utils/feedbackLifecycle";
@@ -1096,9 +1097,14 @@ function TaskRow({ task, permissions }) {
           )}
 
           {task.feedbackId && (
-            <small className="muted">
-              Feedback-linked task
-            </small>
+            <div>
+              <Link
+                className="muted"
+                to={`/dashboard/feedback/details?id=${encodeURIComponent(task.feedbackId)}&componentId=${encodeURIComponent(task.componentId)}`}
+              >
+                <small>View related feedback →</small>
+              </Link>
+            </div>
           )}
 
           {task.overdue && (
@@ -1180,8 +1186,17 @@ function TaskRow({ task, permissions }) {
         </td>
 
         <td>
-          {task.componentName ||
-            compName(task.componentId)}
+          {component ? (
+            <Link
+              to={`/dashboard/components/details?id=${encodeURIComponent(component.id)}`}
+            >
+              {task.componentName ||
+                compName(task.componentId)}
+            </Link>
+          ) : (
+            task.componentName ||
+            compName(task.componentId)
+          )}
         </td>
 
         <td>
@@ -1880,20 +1895,24 @@ export default function Team({ view }) {
             filters.to
           )
       )
-      .sort(
-        (a, b) =>
-          (b.urgency ?? 0) -
-          (a.urgency ?? 0)
-      );
+      .sort((a, b) => {
+        const doneA = a.status === "Done" ? 1 : 0;
+        const doneB = b.status === "Done" ? 1 : 0;
+
+        return (
+          doneA - doneB ||
+          (b.urgency ?? 0) - (a.urgency ?? 0) ||
+          (a.due || "9999-12-31").localeCompare(
+            b.due || "9999-12-31"
+          )
+        );
+      });
 
     return (
       <>
         {requestError}
 
-        <AddTask
-          key={projectId}
-          permissions={permissions}
-        />
+
 
         <FilterBar
           value={filters}
@@ -1907,7 +1926,7 @@ export default function Team({ view }) {
           dateLabel="Due"
         />
 
-        <Card title="Assigned tasks">
+        <Card title="Next Actions">
           {permissions.isAdviser ? (
             <p className="muted">
               Monitor student revision tasks, deadlines
@@ -1941,7 +1960,7 @@ export default function Team({ view }) {
                     <th>Task</th>
                     <th>Priority</th>
                     <th>Assigned to</th>
-                    <th>Component</th>
+                    <th>Project Section</th>
                     <th>Due</th>
                     <th>Status</th>
                     <th />
@@ -1961,6 +1980,13 @@ export default function Team({ view }) {
             </div>
           )}
         </Card>
+
+        {permissions.canCreateTask && (
+          <AddTask
+            key={projectId}
+            permissions={permissions}
+          />
+        )}
       </>
     );
   }

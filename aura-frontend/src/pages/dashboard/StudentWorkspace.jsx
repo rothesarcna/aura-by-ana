@@ -12,6 +12,11 @@ import {
   getProjectPermissions,
 } from "../../utils/projectPermissions";
 
+import {
+  sectionRoute,
+  sectionDetailsRoute,
+} from "../../utils/sectionNavigation";
+
 import "./StudentWorkspace.css";
 
 const ROUTES = {
@@ -287,22 +292,7 @@ export default function StudentWorkspace({
       : ROUTES.pending;
 
   const attentionItems = [
-    {
-      title: "Your overdue tasks",
-      description:
-        "Complete your outstanding revision tasks.",
-      count: overdueTasks.length,
-      to: ROUTES.tasks,
-      tone: "urgent",
-    },
-    {
-      title: "Overdue project sections",
-      description:
-        "Review sections past their deadlines.",
-      count: overdueSections.length,
-      to: ROUTES.sections,
-      tone: "urgent",
-    },
+
     {
       title: "Feedback needs action",
       description:
@@ -374,16 +364,16 @@ export default function StudentWorkspace({
         <div className="sw-hero-actions">
           <Link
             className="sw-primary-action"
-            to={ROUTES.tasks}
+            to={ROUTES.sections}
           >
-            View My Next Actions →
+            Project Sections →
           </Link>
 
           <Link
             className="sw-secondary-action"
-            to={ROUTES.sections}
+            to={ROUTES.tasks}
           >
-            Project Sections
+            My Next Actions
           </Link>
         </div>
       </section>
@@ -436,107 +426,104 @@ export default function StudentWorkspace({
           <div className="sw-card-heading">
             <div>
               <h3>Needs Your Attention</h3>
-
               <p className="muted">
-                Important items to follow up.
-              </p>
-            </div>
-
-            <span className="sw-heading-count">
-              {attentionItems.length}
-            </span>
-          </div>
-
-          {attentionItems.length === 0 ? (
-            <Empty
-              text={
-                components.length === 0
-                  ? "Create project sections to start organizing your academic work."
-                  : "You're all caught up."
-              }
-            />
-          ) : (
-            attentionItems.map((item) => (
-              <AttentionRow
-                key={item.title}
-                {...item}
-              />
-            ))
-          )}
-
-          {components.length === 0 &&
-            permissions.canCreateComponent && (
-              <Link
-                className="btn ghost full-btn"
-                to={ROUTES.sections}
-              >
-                Set Up Project Sections
-              </Link>
-            )}
-        </section>
-
-        <section className="card sw-card">
-          <div className="sw-card-heading">
-            <div>
-              <h3>My Next Actions</h3>
-
-              <p className="muted">
-                Outstanding tasks assigned to you.
+                Your tasks and important project follow-ups.
               </p>
             </div>
 
             <Link to={ROUTES.tasks}>
-              View all →
+              All tasks →
             </Link>
           </div>
 
-          {myTasks.length === 0 ? (
-            <Empty text="You have no pending assigned tasks." />
-          ) : (
-            myTasks.slice(0, 5).map((task) => (
-              <Link
-                key={task.id}
-                to={ROUTES.tasks}
-                className="sw-task-row"
-              >
-                <div className="sw-row-content">
-                  <strong>{task.title}</strong>
+          {components.length === 0 && (
+            <>
+              <Empty text="Create project sections to organize your academic work." />
 
-                  <small className="muted">
-                    {sectionName(
-                      task.componentId
-                    )}
-                  </small>
-
-                  <DeadlineLabel
-                    date={task.due}
-                  />
-                </div>
-
-                <StatusBadge
-                  status={task.status}
-                />
-              </Link>
-            ))
+              {permissions.canCreateComponent && (
+                <Link
+                  className="btn ghost full-btn"
+                  to={ROUTES.sections}
+                >
+                  Set Up Project Sections
+                </Link>
+              )}
+            </>
           )}
+
+          {myTasks.length > 0 && (
+            <div>
+              <h4>My Next Actions</h4>
+
+              {myTasks.slice(0, 3).map((task) => (
+                <Link
+                  key={task.id}
+                  to={sectionRoute(
+                    ROUTES.tasks,
+                    components.find((component) =>
+                      sameId(component.id, task.componentId)
+                    )?.id
+                  )}
+                  className="sw-task-row"
+                >
+                  <div className="sw-row-content">
+                    <strong>{task.title}</strong>
+
+                    <small className="muted">
+                      {sectionName(task.componentId)}
+                    </small>
+
+                    <DeadlineLabel date={task.due} />
+                  </div>
+
+                  <StatusBadge status={task.status} />
+                </Link>
+              ))}
+
+              {myTasks.length > 3 && (
+                <div className="sw-card-footer">
+                  <Link to={ROUTES.tasks}>
+                    View remaining tasks →
+                  </Link>
+                </div>
+              )}
+            </div>
+          )}
+
+          {attentionItems.length > 0 && (
+            <div style={{ marginTop: myTasks.length ? 20 : 0 }}>
+              <h4>Project Follow-ups</h4>
+
+              {attentionItems.map((item) => (
+                <AttentionRow
+                  key={item.title}
+                  {...item}
+                />
+              ))}
+            </div>
+          )}
+
+          {components.length > 0 &&
+            myTasks.length === 0 &&
+            attentionItems.length === 0 && (
+              <Empty text="You're all caught up." />
+            )}
 
           <div className="sw-card-footer">
             <span className="muted">
-              {unfinishedTasks.length} pending
-              task(s) across the project
+              {unfinishedTasks.length} pending task(s)
+              across the project
             </span>
           </div>
         </section>
-      </div>
 
-      <div className="sw-grid sw-progress-grid">
         <section className="card sw-card">
           <div className="sw-card-heading">
             <div>
               <h3>Section Progress</h3>
 
               <p className="muted">
-                Track academic completion.
+                Track your academic deliverables.
               </p>
             </div>
 
@@ -547,74 +534,68 @@ export default function StudentWorkspace({
 
           <div className="sw-overall-progress">
             <div className="sw-progress-label">
-              <span>Overall project progress</span>
-
+              <span>Average section work progress</span>
               <strong>{overall}%</strong>
             </div>
 
             <ProgressBar value={overall} />
 
             <small className="muted">
-              Average section progress
+              Work progress is separate from academic approval.
             </small>
-          </div>
-
-          <div className="sw-approval-summary">
-            <div className="sw-progress-label">
-              <span>Section approvals</span>
-
-              <strong>
-                {approvedSections.length} of{" "}
-                {components.length}
-              </strong>
-            </div>
-
-            <ProgressBar
-              value={approvalPercentage}
-            />
           </div>
 
           {components.length === 0 ? (
             <Empty text="No project sections yet." />
           ) : (
-            components
+            [...components]
+              .sort((a, b) => {
+                const approvedA =
+                  a.status === "Approved" ? 1 : 0;
+
+                const approvedB =
+                  b.status === "Approved" ? 1 : 0;
+
+                return approvedA - approvedB ||
+                  byDeadline(a, b);
+              })
               .slice(0, 5)
               .map((component) => (
-                <div
-                  className="sw-section-row"
+                <Link
+                  className="sw-task-row"
                   key={component.id}
+                  to={sectionDetailsRoute(component.id)}
                 >
-                  <div className="sw-section-title">
-                    <strong>
-                      {component.name}
-                    </strong>
+                  <div className="sw-row-content">
+                    <strong>{component.name}</strong>
 
-                    <StatusBadge
-                      status={component.status}
-                    />
-                  </div>
-
-                  <div className="sw-section-progress">
-                    <ProgressBar
-                      value={component.progress}
-                    />
-
-                    <small>
-                      {component.progress}%
+                    <small className="muted">
+                      {component.progress}% work progress
                     </small>
                   </div>
-                </div>
+
+                  <StatusBadge status={component.status} />
+
+                  <span
+                    className="sw-arrow"
+                    aria-hidden="true"
+                  >
+                    →
+                  </span>
+                </Link>
               ))
           )}
         </section>
+      </div>
 
+      <div className="sw-grid">
         <section className="card sw-card">
           <div className="sw-card-heading">
             <div>
               <h3>Upcoming Deadlines</h3>
 
               <p className="muted">
-                Plan your remaining work.
+                Overdue and upcoming section deadlines.
               </p>
             </div>
 
@@ -623,75 +604,71 @@ export default function StudentWorkspace({
             </Link>
           </div>
 
-          {upcomingSections.length === 0 ? (
-            <Empty text="No upcoming section deadlines." />
-          ) : (
-            upcomingSections
-              .slice(0, 5)
-              .map((component) => (
-                <Link
-                  className="sw-deadline-row"
-                  to={ROUTES.sections}
-                  key={component.id}
-                >
-                  <div className="sw-row-content">
-                    <strong>
-                      {component.name}
-                    </strong>
-
-                    <small className="muted">
-                      Due:{" "}
-                      {formatDate(
-                        component.due
-                      )}
-                    </small>
-                  </div>
-
-                  <DeadlineLabel
-                    date={component.due}
-                  />
-                </Link>
-              ))
-          )}
-
           {overdueSections.length > 0 && (
             <Link
               className="sw-overdue-notice"
               to={ROUTES.sections}
+              style={{ marginTop: 0, marginBottom: 12 }}
             >
               {overdueSections.length} overdue
               section(s) require attention →
             </Link>
           )}
+
+          {overdueSections.length === 0 &&
+            upcomingSections.length === 0 ? (
+              <Empty text="No outstanding section deadlines." />
+            ) : (
+              [
+                ...overdueSections.slice(0, 3),
+                ...upcomingSections.slice(0, 2),
+              ].map((component) => (
+                <Link
+                  className="sw-deadline-row"
+                  to={sectionDetailsRoute(component.id)}
+                  key={component.id}
+                >
+                  <div className="sw-row-content">
+                    <strong>{component.name}</strong>
+
+                    <small className="muted">
+                      Due: {formatDate(component.due)}
+                    </small>
+                  </div>
+
+                  <DeadlineLabel date={component.due} />
+                </Link>
+              ))
+            )}
         </section>
-      </div>
 
-      <section className="card sw-card">
-        <div className="sw-card-heading">
-          <div>
-            <h3>Recent Activity</h3>
+        <section className="card sw-card">
+          <div className="sw-card-heading">
+            <div>
+              <h3>Recent Activity</h3>
 
-            <p className="muted">
-              Latest project updates and changes.
-            </p>
+              <p className="muted">
+                Latest project updates.
+              </p>
+            </div>
+
+            <Link to={ROUTES.history}>
+              View full timeline →
+            </Link>
           </div>
 
-          <Link to={ROUTES.history}>
-            View full timeline →
-          </Link>
-        </div>
-
-        {history.length === 0 ? (
-          <Empty text="No recent activities recorded." />
-        ) : (
-          history.slice(0, 5).map((entry) => (
-            <CommitRow
-              key={entry.id}
-              entry={entry}
-            />
-          ))
-        )}
-      </section>
+          {history.length === 0 ? (
+            <Empty text="No recent activities recorded." />
+          ) : (
+            history.slice(0, 3).map((entry) => (
+              <CommitRow
+                key={entry.id}
+                entry={entry}
+              />
+            ))
+          )}
+        </section>
+      </div>
     </div>
   );
 }

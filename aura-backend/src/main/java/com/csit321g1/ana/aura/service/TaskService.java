@@ -1118,7 +1118,9 @@ public class TaskService {
                                     : " (due "
                                         + task.getDueDate()
                                         + ")"
-                        )
+                        ),
+                "TASK",
+                task.getId()
         );
     }
 }

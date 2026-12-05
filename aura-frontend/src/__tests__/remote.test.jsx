@@ -524,7 +524,7 @@ describe("server-backed dashboard", () => {
      REVISION TASK COMPLETION
   ======================================== */
 
-  it("moves a component through the revision board and ticks tasks", async () => {
+  it("completes section-linked revision tasks and resubmits academic work", async () => {
     const ui = userEvent.setup();
 
     await createProjectAndSelect(ui);
@@ -601,23 +601,38 @@ describe("server-backed dashboard", () => {
 
     reopen("/dashboard/revisions/for-revision");
 
-    const checkbox = await screen.findByRole(
-      "checkbox",
-      {
-        name: "Complete Fix login bug",
-      }
-    );
-
-    expect(checkbox).not.toBeChecked();
-    expect(checkbox).toBeEnabled();
+    const revisionCard = await screen.findByRole("article", {
+      name: component.name,
+    });
 
     expect(
-      screen.queryByRole("link", {
+      within(revisionCard).queryByRole("link", {
         name: "Resubmit work",
       })
     ).not.toBeInTheDocument();
 
-    await ui.click(checkbox);
+    await ui.click(
+      within(revisionCard).getByRole("link", {
+        name: "View next actions",
+      })
+    );
+
+    expect(window.location.pathname).toBe(
+      "/dashboard/team/tasks"
+    );
+
+    expect(
+      new URLSearchParams(window.location.search).get("componentId")
+    ).toBe(String(component.id));
+
+    const status = await screen.findByRole("combobox", {
+      name: "Status for Fix login bug",
+    });
+
+    expect(status).toHaveValue("To Do");
+    expect(status).toBeEnabled();
+
+    await ui.selectOptions(status, "Done");
 
     await waitFor(() => {
       expect(
@@ -625,17 +640,31 @@ describe("server-backed dashboard", () => {
       ).toBe("Done");
 
       expect(
-        screen.getByRole("checkbox", {
-          name: "Complete Fix login bug",
+        screen.getByRole("combobox", {
+          name: "Status for Fix login bug",
         })
-      ).toBeChecked();
+      ).toHaveValue("Done");
+    });
+
+    reopen("/dashboard/revisions/for-revision");
+
+    const readyCard = await screen.findByRole("article", {
+      name: component.name,
     });
 
     await ui.click(
-      await screen.findByRole("link", {
+      within(readyCard).getByRole("link", {
         name: "Resubmit work",
       })
     );
+
+    expect(window.location.pathname).toBe(
+      "/dashboard/components/details"
+    );
+
+    expect(
+      new URLSearchParams(window.location.search).get("id")
+    ).toBe(String(component.id));
 
     await ui.type(
       await screen.findByLabelText(

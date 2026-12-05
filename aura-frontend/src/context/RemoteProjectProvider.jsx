@@ -177,7 +177,7 @@ export function RemoteProjectProvider({ children }) {
   }, []);
 
   const refresh = useCallback(
-    async (projectId) => {
+    async (projectId, returnWorkspace = false) => {
       const id = projectId ?? selectedRef.current;
 
       if (!id) {
@@ -198,6 +198,12 @@ export function RemoteProjectProvider({ children }) {
       // Ignore an older request if a newer refresh
       // has already started for this project.
       if (refreshVersions.current[id] !== version) {
+        if (returnWorkspace) {
+          throw new Error(
+            "The workspace is refreshing. Please try again."
+          );
+        }
+
         return project;
       }
 
@@ -231,7 +237,9 @@ export function RemoteProjectProvider({ children }) {
 
       loadNotifications();
 
-      return project;
+      return returnWorkspace
+        ? { project, workspace }
+        : project;
     },
     [loadProjects, loadNotifications]
   );
@@ -1902,6 +1910,50 @@ export function RemoteProjectProvider({ children }) {
        NOTIFICATION ACTIONS
     ======================================== */
 
+    openNotificationWorkspace: async (projectId) => {
+      const id = String(projectId);
+
+      const accessible = projects.some(
+        (project) =>
+          sameId(project.id, id) &&
+          !project.archived
+      );
+
+      if (!accessible) {
+        throw new Error(
+          "This project is no longer available."
+        );
+      }
+
+      const originalSelection = selectedRef.current;
+
+      const { project, workspace } =
+        await refresh(id, true);
+
+      if (selectedRef.current !== originalSelection) {
+        throw new Error(
+          "Your selected project changed. Please try again."
+        );
+      }
+
+      if (!project || project.archived) {
+        throw new Error(
+          "This project is no longer available."
+        );
+      }
+
+      selectedRef.current = id;
+
+      setLocal((previous) => ({
+        ...previous,
+        selectedId: id,
+      }));
+
+      setError("");
+
+      return workspace;
+    },
+
     markRead: async (id) => {
       try {
         const updated =
@@ -1914,6 +1966,55 @@ export function RemoteProjectProvider({ children }) {
               : notification
           )
         );
+
+        setError("");
+
+        return true;
+      } catch (err) {
+        return fail(errorMessage(err));
+      }
+    },
+
+    markNotificationsRead: async (ids) => {
+      try {
+        const uniqueIds = [
+          ...new Set(
+            (ids || [])
+              .filter((id) => id != null)
+              .map(String)
+          ),
+        ];
+
+        for (
+          let offset = 0;
+          offset < uniqueIds.length;
+          offset += 500
+        ) {
+          const updated =
+            await projectApi.markNotificationsRead(
+              uniqueIds.slice(offset, offset + 500)
+            );
+
+          const updatedById = new Map(
+            updated.map((item) => [
+              String(item.id),
+              item,
+            ])
+          );
+
+          setNotifications((list) =>
+            list.map((notification) =>
+              updatedById.has(String(notification.id))
+                ? {
+                    ...notification,
+                    ...updatedById.get(
+                      String(notification.id)
+                    ),
+                  }
+                : notification
+            )
+          );
+        }
 
         setError("");
 
@@ -1943,34 +2044,7 @@ export function RemoteProjectProvider({ children }) {
           )
           .map((notification) => notification.id);
 
-        for (let offset = 0; offset < ids.length; offset += 500) {
-          const updated =
-            await projectApi.markNotificationsRead(
-              ids.slice(offset, offset + 500)
-            );
-
-          const updatedById = new Map(
-            updated.map((item) => [
-              String(item.id),
-              item,
-            ])
-          );
-
-          setNotifications((list) =>
-            list.map((notification) =>
-              updatedById.has(String(notification.id))
-                ? {
-                    ...notification,
-                    ...updatedById.get(String(notification.id)),
-                  }
-                : notification
-            )
-          );
-        }
-
-        setError("");
-
-        return true;
+        return actions.markNotificationsRead(ids);
       } catch (err) {
         return fail(errorMessage(err));
       }

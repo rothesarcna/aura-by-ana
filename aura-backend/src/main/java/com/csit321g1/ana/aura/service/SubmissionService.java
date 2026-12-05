@@ -281,7 +281,9 @@ public class SubmissionService {
                         + component.getName()
                         + " (version "
                         + nextVersion
-                        + ")."
+                        + ").",
+                "SUBMISSION",
+                submission.getId()
         );
 
         return toResponse(submission);

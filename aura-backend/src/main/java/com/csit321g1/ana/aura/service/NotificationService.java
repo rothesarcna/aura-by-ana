@@ -106,6 +106,47 @@ public class NotificationService {
             String type,
             String message
     ) {
+        notifyUser(
+                user,
+                project,
+                type,
+                message,
+                null,
+                null
+        );
+    }
+
+    public void notifyUser(
+            User user,
+            Project project,
+            String type,
+            String message,
+            String targetType,
+            Long targetId
+    ) {
+
+        if ((targetType == null) != (targetId == null)) {
+            throw new IllegalArgumentException(
+                    "Notification target must contain both type and ID."
+            );
+        }
+
+        if (targetType != null) {
+            if (project == null
+                    || targetId <= 0
+                    || !Set.of(
+                            "FEEDBACK",
+                            "TASK",
+                            "SECTION",
+                            "SUBMISSION",
+                            "RESOURCE",
+                            "MEMBER"
+                    ).contains(targetType)) {
+                throw new IllegalArgumentException(
+                        "Invalid notification target."
+                );
+            }
+        }
 
         if (user == null
                 || user.getId() == null
@@ -148,12 +189,14 @@ public class NotificationService {
                             ? null
                             : project.getId();
 
-            if (repo.existsRecentInProject(
+            if (repo.existsRecentForTarget(
                     user.getId(),
                     projectId,
                     cleanType,
                     cleanMessage,
-                    since
+                    since,
+                    targetType,
+                    targetId
             )) {
                 return;
             }
@@ -176,6 +219,10 @@ public class NotificationService {
 
         notification.setRead(false);
 
+        notification.setTargetType(targetType);
+
+        notification.setTargetId(targetId);
+
         repo.save(notification);
     }
 
@@ -188,6 +235,24 @@ public class NotificationService {
             User except,
             String type,
             String message
+    ) {
+        notifyProject(
+                project,
+                except,
+                type,
+                message,
+                null,
+                null
+        );
+    }
+
+    public void notifyProject(
+            Project project,
+            User except,
+            String type,
+            String message,
+            String targetType,
+            Long targetId
     ) {
 
         if (project == null
@@ -237,7 +302,9 @@ public class NotificationService {
                     recipient,
                     project,
                     type,
-                    message
+                    message,
+                    targetType,
+                    targetId
             );
         }
     }
@@ -436,7 +503,9 @@ public class NotificationService {
                         : project.getId(),
                 project == null
                         ? null
-                        : project.getTitle()
+                        : project.getTitle(),
+                notification.getTargetType(),
+                notification.getTargetId()
         );
     }
 }

@@ -1,3 +1,4 @@
+
 package com.csit321g1.ana.aura.repository;
 
 import com.csit321g1.ana.aura.model.Notification;
@@ -50,5 +51,35 @@ public interface NotificationRepository
             @Param("type") String type,
             @Param("message") String message,
             @Param("since") Instant since
+    );
+
+    @Query("""
+        select count(n) > 0
+        from Notification n
+        where n.user.id = :userId
+        and (
+            (:projectId is null and n.project is null)
+            or n.project.id = :projectId
+        )
+        and n.notification_type = :type
+        and n.message = :message
+        and n.createdAt >= :since
+        and (
+            (:targetType is null and n.targetType is null)
+            or n.targetType = :targetType
+        )
+        and (
+            (:targetId is null and n.targetId is null)
+            or n.targetId = :targetId
+        )
+        """)
+    boolean existsRecentForTarget(
+            @Param("userId") Long userId,
+            @Param("projectId") Long projectId,
+            @Param("type") String type,
+            @Param("message") String message,
+            @Param("since") Instant since,
+            @Param("targetType") String targetType,
+            @Param("targetId") Long targetId
     );
 }

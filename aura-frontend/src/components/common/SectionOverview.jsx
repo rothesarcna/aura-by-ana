@@ -1,4 +1,4 @@
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 
 import {
   Card,
@@ -182,6 +182,8 @@ function SectionCard({
   onEdit,
   onArchive,
 }) {
+  const navigate = useNavigate();
+
   const progress = Math.min(
     100,
     safeCount(component.progress)
@@ -242,6 +244,22 @@ function SectionCard({
     <article
       className="so-section-card"
       aria-label={component.name}
+      onClick={(event) => {
+        if (
+          event.defaultPrevented ||
+          event.target.closest(
+            "a, button, input, select, textarea, label, [role='button']"
+          )
+        ) {
+          return;
+        }
+
+        if (window.getSelection()?.toString()) {
+          return;
+        }
+
+        navigate(detailsPath);
+      }}
     >
       <div className="so-card-top">
         <div className="so-section-icon">
