@@ -112,6 +112,32 @@ export function CommitRow({ entry }) {
   );
 }
 
+export function ActivityRow({ entry }) {
+  const { compName } = useProject();
+
+  return (
+    <div className="sw-activity-row">
+      <div className="sw-row-content">
+        <strong>
+          {entry.message || "Project updated"}
+        </strong>
+
+        <small className="muted">
+          {entry.author || "Project member"}
+          {" \u00b7 "}
+          {formatDate(entry.date)}
+        </small>
+
+        {entry.componentId != null && (
+          <small className="muted">
+            {compName(entry.componentId)}
+          </small>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /* ---------- search / filter helpers (reuse the existing toolbar styles) ---------- */
 export const EMPTY_FILTER = { q: "", status: "", member: "", from: "", to: "" };
 

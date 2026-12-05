@@ -1196,8 +1196,10 @@ class TaskDuplicateApiTests {
                         "$.progress"
                 );
 
+        // Overall project progress measures approved sections, not task completion.
+        // The section remains unapproved despite one of its two tasks being done.
         assertEquals(
-                50,
+                0,
                 progressBefore
         );
 

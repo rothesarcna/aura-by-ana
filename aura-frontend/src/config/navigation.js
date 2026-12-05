@@ -75,13 +75,13 @@ export const PROJECT_NAV = [
       },
       {
         id: "components",
-        label: "Components",
+        label: "Project Sections",
         scope: "project",
         views: [
-          { id: "list", label: "Component List" },
-          { id: "details", label: "Component Details" },
-          { id: "status", label: "Component Status" },
-          { id: "approval", label: "Adviser Approval Status" },
+          { id: "list", label: "Section List" },
+          { id: "details", label: "Section Details" },
+          { id: "status", label: "Section Status" },
+          { id: "approval", label: "Approval Status" },
         ],
       },
       {
@@ -240,7 +240,7 @@ export const INSTRUCTOR_GLOBAL_SIDEBAR =
 ========================================== */
 
 const OVERVIEW_ITEM = {
-  label: "Overview",
+  label: "Dashboard",
   icon: "home",
   to: "/dashboard/overview",
   match: (section) => section === "overview",
@@ -277,7 +277,6 @@ const FEEDBACK_ITEM = {
     "all",
     "unresolved",
     "clarifications",
-    "add",
   ],
 };
 
@@ -339,30 +338,7 @@ const SETTINGS_ITEM = {
 ========================================== */
 
 export const PROJECT_SIDEBAR = [
-  {
-    heading: "Main",
-    items: [
-      OVERVIEW_ITEM,
-    ],
-  },
-  {
-    heading: "Workspace",
-    items: [
-      SECTIONS_ITEM,
-      ACTIONS_ITEM,
-      FEEDBACK_ITEM,
-      SUBMISSIONS_ITEM,
-    ],
-  },
-  {
-    heading: "Project Management",
-    items: [
-      RESOURCES_ITEM,
-      HISTORY_ITEM,
-      TEAM_ITEM,
-      SETTINGS_ITEM,
-    ],
-  },
+  { heading: "Workspace", items: [OVERVIEW_ITEM, SECTIONS_ITEM, ACTIONS_ITEM, TEAM_ITEM, SETTINGS_ITEM] },
 ];
 
 /* ==========================================
@@ -370,47 +346,7 @@ export const PROJECT_SIDEBAR = [
 ========================================== */
 
 export const INSTRUCTOR_PROJECT_SIDEBAR = [
-  {
-    heading: "Main",
-    items: [
-      {
-        ...OVERVIEW_ITEM,
-        desc: "Monitor academic progress and review student work.",
-      },
-    ],
-  },
-  {
-    heading: "Supervision",
-    items: [
-      {
-        ...SUBMISSIONS_ITEM,
-        label: "Submission Reviews",
-        to: "/dashboard/revisions/submitted",
-        desc: "Review student submissions and record academic decisions.",
-      },
-      {
-        ...SECTIONS_ITEM,
-        desc: "Review project sections and their academic progress.",
-      },
-      {
-        ...FEEDBACK_ITEM,
-        desc: "Provide academic feedback and respond to student clarifications.",
-      },
-      {
-        ...ACTIONS_ITEM,
-        label: "Revision Tasks",
-        desc: "Monitor revision tasks assigned to student team members.",
-      },
-    ],
-  },
-  {
-    heading: "Project Information",
-    items: [
-      RESOURCES_ITEM,
-      HISTORY_ITEM,
-      TEAM_ITEM,
-    ],
-  },
+  { heading: "Supervision", items: [OVERVIEW_ITEM, { ...SUBMISSIONS_ITEM, label: "Review Queue", to: "/dashboard/revisions/submitted", desc: "Review submitted academic work and record review decisions." }, SECTIONS_ITEM, ACTIONS_ITEM, FEEDBACK_ITEM, RESOURCES_ITEM, HISTORY_ITEM, TEAM_ITEM, { ...SETTINGS_ITEM, label: "Project Information", desc: "View project details, deadlines and academic status." }] },
 ];
 
 /* ==========================================

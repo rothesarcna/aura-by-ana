@@ -1,3 +1,4 @@
+import Modal from "./Modal";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 
@@ -90,18 +91,21 @@ function SubmissionFeedbackLink({
 
 export default function SubmissionPanel({
   component,
+  workflowContent,
 }) {
   return (
     <SubmissionContent
       key={component?.id || "empty"}
       component={component}
+      workflowContent={workflowContent}
     />
   );
 }
 
-function SubmissionContent({ component }) {
+function SubmissionContent({ component, workflowContent }) {
   const { data, user, actions } = useProject();
 
+  const [submissionOpen, setSubmissionOpen] = useState(false);
   const [reference, setReference] = useState("");
   const [notes, setNotes] = useState("");
   const [decision, setDecision] = useState("");
@@ -142,6 +146,9 @@ function SubmissionContent({ component }) {
     tasks
   );
 
+  const hasLinkedTask = tasks.some(task => !task.archived && String(task.componentId) === String(component.id) && task.feedbackId != null && feedback.some(item => String(item.id) === String(task.feedbackId) && item.sourceSubmissionId != null && String(item.sourceSubmissionId) === String(latest?.id)));
+  const revisionBlocked = component.status === "For Revision" && (openTasks > 0 || !hasLinkedTask);
+
   const canSubmit =
     permissions.canSubmitComponent(component);
 
@@ -167,6 +174,7 @@ function SubmissionContent({ component }) {
       component,
       submissions,
       tasks,
+      feedback,
       permissions,
       reference,
       notes,
@@ -195,6 +203,7 @@ function SubmissionContent({ component }) {
 
       setReference("");
       setNotes("");
+      setSubmissionOpen(false);
     } catch (err) {
       setError(
         err?.message || "Unable to submit work."
@@ -363,6 +372,8 @@ function SubmissionContent({ component }) {
           </div>
         )}
 
+        {workflowContent}
+
         {error && (
           <p
             role="alert"
@@ -398,6 +409,10 @@ function SubmissionContent({ component }) {
             </p>
           )}
 
+        {component.status === "For Revision" && !hasLinkedTask && (
+          <p className="muted">Create at least one revision task from the latest submission feedback before resubmitting.</p>
+        )}
+
         {permissions.hasRegisteredAdviser &&
           !permissions.canReviewAsAdviser && (
             <p className="muted">
@@ -406,17 +421,25 @@ function SubmissionContent({ component }) {
             </p>
           )}
 
-        {canSubmit && !inconsistent && (
+        {permissions.canSubmitWork && ["Pending", "For Revision"].includes(component.status) && (
+          <button type="button" className="btn" disabled={!canSubmit || inconsistent || revisionBlocked || busy} onClick={() => { setError(""); setSubmissionOpen(true); }}>
+            {component.status === "For Revision" ? "Resubmit revised work" : "Submit document link"}
+          </button>
+        )}
+        {submissionOpen && canSubmit && !inconsistent && (
+          <Modal title={component.status === "For Revision" ? "Resubmit revised work" : "Submit document link"} busy={busy} onClose={() => setSubmissionOpen(false)}>
+          {error && <p role="alert" className="danger">{error}</p>}
           <form onSubmit={handleSubmit}>
             <div className="field">
               <label
                 htmlFor={`reference-${component.id}`}
               >
-                Submission reference or document link
+                Document link
               </label>
 
               <input
                 id={`reference-${component.id}`}
+                type="url"
                 value={reference}
                 onChange={(event) =>
                   setReference(event.target.value)
@@ -426,6 +449,7 @@ function SubmissionContent({ component }) {
                 required
                 disabled={busy}
               />
+              <small className="muted">Give your instructor access. Use a separate version link or snapshot for each revision.</small>
             </div>
 
             <div className="field">
@@ -452,7 +476,7 @@ function SubmissionContent({ component }) {
               <button
                 type="submit"
                 className="btn"
-                disabled={busy || !reference.trim()}
+                disabled={busy || !reference.trim() || revisionBlocked}
               >
                 {busy
                   ? "Saving..."
@@ -460,6 +484,7 @@ function SubmissionContent({ component }) {
               </button>
             </div>
           </form>
+          </Modal>
         )}
 
         {canReview && !inconsistent && (
@@ -621,8 +646,8 @@ function SubmissionContent({ component }) {
         )}
       </Card>
 
-      <Card>
-        <h3>Submission History</h3>
+      <details className="sx-submission-history">
+        <summary>Submission History ({history.length})</summary>
 
         <p className="muted">
           Every formal submission creates a separate
@@ -760,7 +785,7 @@ function SubmissionContent({ component }) {
             </article>
           ))
         )}
-      </Card>
+      </details>
     </>
   );
 }

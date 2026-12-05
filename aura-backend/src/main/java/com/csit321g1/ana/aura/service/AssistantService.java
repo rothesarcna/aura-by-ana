@@ -19,6 +19,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestClient;
@@ -67,9 +68,23 @@ public class AssistantService {
     ) {
     }
 
-    private final RestClient http = RestClient.create(
-            "https://generativelanguage.googleapis.com"
-    );
+    private final RestClient http = createHttpClient();
+
+    private static RestClient createHttpClient() {
+
+        SimpleClientHttpRequestFactory factory =
+                new SimpleClientHttpRequestFactory();
+
+        factory.setConnectTimeout(5000);
+        factory.setReadTimeout(20000);
+
+        return RestClient.builder()
+                .baseUrl(
+                        "https://generativelanguage.googleapis.com"
+                )
+                .requestFactory(factory)
+                .build();
+    }
 
     @Value("${gemini.api-key:}")
     private String apiKey;
@@ -96,9 +111,22 @@ public class AssistantService {
             Long projectId,
             String mode
     ) {
+        return ask(userId, projectId, mode, null);
+    }
+
+    public SuggestionResponse ask(
+            Long userId,
+            Long projectId,
+            String mode,
+            Long componentId
+    ) {
 
         AccessService.ProjectAccess ctx =
                 access.require(projectId, userId);
+
+        var selectedSection = componentId == null
+                ? null
+                : access.component(projectId, componentId);
 
         String task = switch (mode) {
 
@@ -130,37 +158,79 @@ public class AssistantService {
         ProjectSnapshot snap =
                 snapshots.load(ctx.project());
 
-        StringBuilder data = new StringBuilder(
-                "Overall progress: "
-                + snap.overallProgress()
-                + "%\n\nOPEN FEEDBACK:\n"
-        );
-
-        snap.feedback().stream()
+        List<Feedback> openFeedback = snap.feedback()
+                .stream()
                 .filter(f ->
                         f.getStatus() == FeedbackStatus.OPEN
                         && f.getType() == FeedbackType.FEEDBACK
-                )
-                .forEach(f ->
-                        data.append("- ")
-                                .append(
-                                        f.getComponent_id()
-                                                .getName()
+                        && f.getComponent_id() != null
+                        && !f.getComponent_id().isArchived()
+                        && (
+                                componentId == null
+                                || Objects.equals(
+                                        f.getComponent_id().getId(),
+                                        componentId
                                 )
-                                .append(": ")
-                                .append(f.getText())
-                                .append('\n')
-                );
+                        )
+                )
+                .toList();
+
+        if (openFeedback.isEmpty()) {
+
+            throw new BadRequestException(
+                    componentId == null
+                            ? "There is no open academic feedback to analyze."
+                            : "This section has no open academic feedback to analyze."
+            );
+        }
+
+        StringBuilder data = new StringBuilder();
+
+        if (selectedSection == null) {
+            data.append("PROJECT-WIDE ANALYSIS\n")
+                    .append("Overall progress: ")
+                    .append(snap.overallProgress())
+                    .append("%\n");
+        } else {
+            data.append("SELECTED SECTION: ")
+                    .append(selectedSection.getName())
+                    .append('\n');
+        }
+
+        data.append("\nOPEN FEEDBACK:\n");
+
+        openFeedback.forEach(f ->
+                data.append("- ")
+                        .append(f.getComponent_id().getName())
+                        .append(": ")
+                        .append(f.getText())
+                        .append('\n')
+        );
 
         data.append("\nEXISTING TASKS:\n");
 
-        snap.tasks().forEach(t ->
-                data.append("- ")
-                        .append(t.getTitle())
-                        .append(" [")
-                        .append(t.getStatus().getLabel())
-                        .append("]\n")
-        );
+        snap.tasks().stream()
+                .filter(t ->
+                        !t.isArchived()
+                        && t.getComponent_id() != null
+                        && !t.getComponent_id().isArchived()
+                        && (
+                                componentId == null
+                                || Objects.equals(
+                                        t.getComponent_id().getId(),
+                                        componentId
+                                )
+                        )
+                )
+                .forEach(t ->
+                        data.append("- ")
+                                .append(t.getComponent_id().getName())
+                                .append(": ")
+                                .append(t.getTitle())
+                                .append(" [")
+                                .append(t.getStatus().getLabel())
+                                .append("]\n")
+                );
 
         String systemInstruction =
                 "You are AURA's academic feedback assistant. "
@@ -441,6 +511,22 @@ public class AssistantService {
             );
         }
 
+        if (prompt == null || prompt.isBlank()) {
+
+            throw new BadRequestException(
+                    "There is no academic information to analyze."
+            );
+        }
+
+        if (prompt.length() > 60000) {
+
+            throw new BadRequestException(
+                    "There is too much information for one AI request. "
+                    + "Select a smaller project section or generate "
+                    + "tasks from individual feedback."
+            );
+        }
+
         Map<String, Object> body = Map.of(
 
                 "systemInstruction",
@@ -565,6 +651,26 @@ public class AssistantService {
             throw new BadRequestException(
                     "The AI assistant returned "
                     + "an unexpected response."
+            );
+        }
+
+        Object finishReason = candidate.get("finishReason");
+
+        if ("MAX_TOKENS".equals(finishReason)) {
+
+            throw new BadRequestException(
+                    "The AI response was incomplete. "
+                    + "Try analyzing a smaller section "
+                    + "or individual feedback."
+            );
+        }
+
+        if (finishReason != null
+                && !"STOP".equals(finishReason)) {
+
+            throw new BadRequestException(
+                    "The AI service could not complete this response. "
+                    + "Please try again or continue manually."
             );
         }
 

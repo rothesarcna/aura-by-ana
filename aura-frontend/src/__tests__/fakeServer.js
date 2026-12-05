@@ -299,7 +299,7 @@ export function installFakeServer({
         ? Math.round(
             components.reduce(
               (sum, c) =>
-                sum + componentStats(c).progress,
+                sum + (c.status === "Approved" && componentStats(c).openTaskCount === 0 ? 100 : 0),
               0
             ) / components.length
           )
@@ -2738,6 +2738,13 @@ export function installFakeServer({
             fail(400, "Previous submission history is inconsistent.");
           }
 
+          if (previousStatus === "For Revision" && !s.tasks.some(task => !task.archived && sameId(task.componentId, component.id) && s.feedback.some(item => sameId(item.id, task.feedbackId) && sameId(item.sourceSubmissionId, latest.id)))) {
+            fail(400, "Create at least one task from the latest submission feedback before resubmitting.");
+          }
+          try {
+            const url = new URL(reference);
+            if (!/^https?:\/\//i.test(reference) || !url.hostname || url.username || url.password || /\s/.test(reference)) throw new Error();
+          } catch { fail(400, "Enter a valid HTTP or HTTPS document link."); }
           const notes = String(body.notes || "").trim();
 
           if (reference.length > 500 || notes.length > 2000) {

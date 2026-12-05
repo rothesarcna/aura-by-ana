@@ -417,9 +417,11 @@ export default function Overview() {
   ========================================== */
 
   if (!selectedProject) {
-    const firstName = (user?.fullName || "")
-      .trim()
-      .split(/\s+/)[0];
+    const fullName = (user?.fullName || "").trim();
+
+    const displayName = isInstructor
+      ? fullName
+      : fullName.split(/\s+/)[0];
 
     return (
       <div className="projects-dashboard-page">
@@ -435,7 +437,7 @@ export default function Overview() {
 
             <h1>
               Welcome back
-              {firstName ? `, ${firstName}!` : "!"}
+              {displayName ? `, ${displayName}!` : "!"}
               {" "}
               <span aria-hidden="true">
                 👋
@@ -443,9 +445,9 @@ export default function Overview() {
             </h1>
 
             <p>
-              Track instructor feedback, manage
-              academic revisions, and organize
-              your chapters seamlessly.
+              {isInstructor
+                ? "Review student submissions, provide feedback, and monitor supervised projects."
+                : "Manage your project sections, respond to feedback, and complete revision tasks."}
             </p>
           </div>
 
@@ -486,13 +488,14 @@ export default function Overview() {
               <h2>{isInstructor ? "My Supervised Projects" : "My Projects"}</h2>
 
               <span className="pill">
-                {projectsList.length} Projects
+                {projectsList.length} {projectsList.length === 1 ? "Project" : "Projects"}
               </span>
             </div>
 
             <p className="muted">
-              Manage your thesis, capstone,
-              and research assignments
+              {isInstructor
+                ? "Monitor the academic projects you supervise."
+                : "Manage your thesis, capstone, and research projects."}
             </p>
           </div>
 
@@ -797,7 +800,9 @@ export default function Overview() {
             <Empty
               text={
                 projectsList.length === 0
-                  ? "You don't have any projects yet. Create one to start tracking feedback and revisions."
+                  ? isInstructor
+                    ? "You have no supervised projects yet. Accept a project invitation to get started."
+                    : "You don't have any projects yet. Create one to start tracking feedback and revisions."
                   : "No projects match your search or filters."
               }
             />
@@ -818,7 +823,7 @@ export default function Overview() {
                 </button>
               )}
 
-              {projectsList.length === 0 && (
+              {!isInstructor && projectsList.length === 0 && (
                 <button
                   type="button"
                   className="btn btn-with-icon"
@@ -839,12 +844,17 @@ export default function Overview() {
               const progress =
                 projectProgress(project);
 
-              const memberships =
-                project.memberships || [];
+              const hasMembershipData =
+                Array.isArray(project.memberships);
 
-              const memberCount =
-                memberships.length ||
-                (project.members || []).length;
+              const memberships =
+                (project.memberships || []).filter(
+                  (member) => member.active !== false
+                );
+
+              const memberCount = hasMembershipData
+                ? memberships.length
+                : (project.members || []).length;
 
               const registeredCount =
                 memberships.filter(
@@ -906,7 +916,9 @@ export default function Overview() {
                       project.professor) && (
                       <p className="pc-meta muted">
                         {[
-                          project.subjectSection,
+                          project.type
+                            ? project.subjectSection
+                            : null,
                           project.professor,
                         ]
                           .filter(Boolean)
@@ -917,8 +929,10 @@ export default function Overview() {
                     <p className="pc-meta muted">
                       {owner
                         ? "Project Owner"
-                        : currentMembership?.role ||
-                          "Project Member"}
+                        : isInstructor ||
+                            currentMembership?.role?.toLowerCase() === "adviser"
+                          ? "Instructor"
+                          : "Project Member"}
                     </p>
                   </div>
 
@@ -953,7 +967,7 @@ export default function Overview() {
 
                       <span
                         title={
-                          memberships.length
+                          hasMembershipData
                             ? `${registeredCount} registered member(s) out of ${memberCount}`
                             : `${memberCount} member(s)`
                         }
@@ -1057,7 +1071,7 @@ export default function Overview() {
                               >
                                 {deleting
                                   ? "Archiving..."
-                                  : "Delete Project"}
+                                  : "Archive Project"}
                               </button>
                             </div>
                           )}
@@ -1224,7 +1238,7 @@ if (permissions.isAdviser && permissions.canAccess) {
 
   const statTiles = [
     {
-      label: "Components",
+      label: "Project Sections",
       value: components.length,
       sub: "Total",
       tone: "primary",
@@ -1358,7 +1372,7 @@ if (permissions.isAdviser && permissions.canAccess) {
             <h3>Components Progress</h3>
 
             <span className="muted">
-              Average section progress: {overall}%
+              Approved section progress: {overall}%
             </span>
           </div>
 

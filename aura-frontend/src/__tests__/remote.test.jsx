@@ -1,4 +1,4 @@
-import {
+﻿import {
   cleanup,
   fireEvent,
   render,
@@ -159,7 +159,7 @@ describe("server-backed dashboard", () => {
 
     await ui.click(
       await screen.findByRole("button", {
-        name: "+ Add component",
+        name: "+ Add section",
       })
     );
 
@@ -172,7 +172,7 @@ describe("server-backed dashboard", () => {
 
     await ui.click(
       screen.getByRole("button", {
-        name: "Add component",
+        name: "Add section",
       })
     );
 
@@ -197,7 +197,7 @@ describe("server-backed dashboard", () => {
 
     await ui.click(
       screen.getByRole("button", {
-        name: "Add component",
+        name: "Add section",
       })
     );
 
@@ -585,11 +585,17 @@ describe("server-backed dashboard", () => {
 
     expect(original.status).toBe("For Revision");
 
+    const revisionFeedback = server.feedback.find(item =>
+      String(item.sourceSubmissionId) === String(initialSubmission.id) &&
+      String(item.componentId) === String(component.id)
+    );
+    expect(revisionFeedback).toBeDefined();
+
     server.tasks.push({
       id: 902,
       projectId,
       componentId: component.id,
-      feedbackId: null,
+      feedbackId: revisionFeedback.id,
       title: "Fix login bug",
       description: null,
       status: "To Do",
@@ -607,7 +613,7 @@ describe("server-backed dashboard", () => {
 
     expect(
       within(revisionCard).queryByRole("link", {
-        name: "Resubmit work",
+        name: "Prepare resubmission",
       })
     ).not.toBeInTheDocument();
 
@@ -654,7 +660,7 @@ describe("server-backed dashboard", () => {
 
     await ui.click(
       within(readyCard).getByRole("link", {
-        name: "Resubmit work",
+        name: "Prepare resubmission",
       })
     );
 
@@ -666,15 +672,32 @@ describe("server-backed dashboard", () => {
       new URLSearchParams(window.location.search).get("id")
     ).toBe(String(component.id));
 
+    await ui.click(await screen.findByRole("button", { name: "Workflow", exact: true }));
+    await ui.click(await screen.findByRole("button", { name: "Resubmit revised work", exact: true }));
+    const submissionReference = await screen.findByLabelText("Document link");
+
+    expect(submissionReference).toBeVisible();
+
     await ui.type(
-      await screen.findByLabelText(
-        "Submission reference or document link"
-      ),
+      submissionReference,
       "https://example.com/prototype-v2"
     );
 
+    const submissionNotes =
+      screen.getByLabelText("Submission notes");
+
+    expect(submissionNotes).toBeVisible();
+
     await ui.type(
-      screen.getByLabelText("Submission notes"),
+      submissionNotes,
+      "Fixed the login bug."
+    );
+
+    expect(submissionReference).toHaveValue(
+      "https://example.com/prototype-v2"
+    );
+
+    expect(submissionNotes).toHaveValue(
       "Fixed the login bug."
     );
 
@@ -712,9 +735,10 @@ describe("server-backed dashboard", () => {
 
     reopen(`/dashboard/components/details?id=${component.id}`);
 
-    expect(
-      await screen.findByText("Submission History")
-    ).toBeInTheDocument();
+    await ui.click(await screen.findByRole("button", { name: "Workflow", exact: true }));
+    const historyToggle = await screen.findByText(/^Submission History \(/);
+    expect(historyToggle).toBeVisible();
+    await ui.click(historyToggle);
 
     expect(
       screen.getByText(/^Version 1$/)
@@ -738,7 +762,7 @@ describe("server-backed dashboard", () => {
 
     await ui.click(
       await screen.findByRole("button", {
-        name: "+ Add component",
+        name: "+ Add section",
       })
     );
 
@@ -766,7 +790,7 @@ describe("server-backed dashboard", () => {
 
     await ui.click(
       screen.getByRole("button", {
-        name: "Add component",
+        name: "Add section",
       })
     );
 
@@ -895,7 +919,7 @@ describe("server-backed dashboard", () => {
 
     await ui.click(
       within(card).getByText(
-        "Delete Project"
+        "Archive Project"
       )
     );
 

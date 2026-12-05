@@ -76,7 +76,7 @@ function loadLocal(key) {
       const base = initialLocal();
 
       return {
-        selectedId: saved.selectedId ?? null,
+        selectedId: saved.selectedId == null ? null : String(saved.selectedId),
         files: saved.files || {},
         settings: {
           ...base.settings,
@@ -696,6 +696,7 @@ export function RemoteProjectProvider({ children }) {
         component,
         submissions: ws.submissions || [],
         tasks: ws.tasks || [],
+        feedback: ws.feedback || [],
         permissions,
         reference,
         notes,

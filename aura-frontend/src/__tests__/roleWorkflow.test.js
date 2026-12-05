@@ -192,14 +192,24 @@ describe("role-specific workspace navigation", () => {
     ).not.toContain("/dashboard/project-settings");
   });
 
-  it("hides project settings from instructors", () => {
-    expect(
-      sidebarPaths({
-        hasProject: true,
-        role: "adviser",
-        canManageProject: true,
-      })
-    ).not.toContain("/dashboard/project-settings");
+  it("provides read-only project information navigation to instructors", () => {
+    const options = {
+      hasProject: true,
+      role: "adviser",
+      canManageProject: false,
+    };
+
+    expect(sidebarPaths(options))
+      .toContain("/dashboard/project-settings");
+
+    expect(sidebarLabels(options))
+      .toContain("Project Information");
+
+    expect(sidebarLabels(options))
+      .not.toContain("Project Settings");
+
+    expect(permissionsFor(INSTRUCTOR).canManageProject)
+      .toBe(false);
   });
 
   it("provides student workspace navigation", () => {
@@ -209,10 +219,16 @@ describe("role-specific workspace navigation", () => {
       canManageProject: true,
     });
 
-    expect(labels).toContain("Project Sections");
-    expect(labels).toContain("Next Actions");
-    expect(labels).toContain("Feedback");
-    expect(labels).toContain("Submissions");
+    expect(labels).toEqual([
+      "Dashboard",
+      "Project Sections",
+      "Next Actions",
+      "Team Members",
+      "Project Settings",
+    ]);
+
+    expect(labels).not.toContain("Feedback");
+    expect(labels).not.toContain("Submissions");
   });
 
   it("provides instructor supervision navigation", () => {
@@ -221,12 +237,21 @@ describe("role-specific workspace navigation", () => {
       role: "adviser",
     });
 
-    expect(labels).toContain("Submission Reviews");
-    expect(labels).toContain("Revision Tasks");
-    expect(labels).toContain("Project Sections");
-    expect(labels).toContain("Feedback");
+    expect(labels).toEqual([
+      "Dashboard",
+      "Review Queue",
+      "Project Sections",
+      "Next Actions",
+      "Feedback",
+      "Resources",
+      "Activity & History",
+      "Team Members",
+      "Project Information",
+    ]);
 
-    expect(labels).not.toContain("Next Actions");
+    expect(labels).not.toContain("Project Settings");
+    expect(labels).not.toContain("Submission Reviews");
+    expect(labels).not.toContain("Revision Tasks");
   });
 
   it("opens the submitted review queue for instructors", () => {
@@ -268,7 +293,7 @@ describe("role-specific workspace navigation", () => {
     );
 
     expect(meta).not.toBeNull();
-    expect(meta.title).toBe("Submission Reviews");
+    expect(meta.title).toBe("Review Queue");
   });
 });
 

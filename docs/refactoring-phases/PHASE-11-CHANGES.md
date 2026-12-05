@@ -1,0 +1,2 @@
+# Phase 11 — AI frontend integration
+Reuses the existing Assistant and NextActionSuggestions in the current revision workflow. The optional panel is collapsed by default; task suggestions are scoped to eligible feedback and use existing permissions and mutation actions. Existing Feedback Journal remains intact. No backend, database, logo or theme changes. AI requests still require the configured backend. JSX syntax checked with TypeScript parser; full build, browser and API tests not run.

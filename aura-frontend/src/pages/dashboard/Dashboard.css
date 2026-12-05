@@ -2076,3 +2076,11 @@ details.help-card > summary:hover {
   }
 }
 
+
+/* Phase 7: compact dashboard cards, bounded list content */
+.dash .sw-grid, .dash .grid-2, .dash .grid-3 { align-items:start; }
+.dash .sw-grid > .card, .dash .grid-2 > .card, .dash .grid-3 > .card { min-width:0; margin-bottom:0; }
+.aura-card-scroll, .sx-record-list, .notifications-list, .instructor-inbox-list { max-height: min(360px, 55vh); overflow-y:auto; overflow-wrap:anywhere; min-width:0; scrollbar-width:thin; }
+.aura-card-scroll:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.dash .sw-card { min-height:0; }
+@media(max-width:600px) { .aura-card-scroll, .sx-record-list, .notifications-list, .instructor-inbox-list { max-height: min(420px, 65vh); } }

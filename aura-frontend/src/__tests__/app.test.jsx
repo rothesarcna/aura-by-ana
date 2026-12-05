@@ -378,7 +378,7 @@ describe("project components", () => {
 
     await ui.click(
       await screen.findByRole("button", {
-        name: "+ Add component",
+        name: "+ Add section",
       })
     );
 
@@ -398,7 +398,7 @@ describe("project components", () => {
 
     await ui.click(
       screen.getByRole("button", {
-        name: "Add component",
+        name: "Add section",
       })
     );
 
@@ -463,19 +463,19 @@ describe("project components", () => {
 
     await ui.click(
       await screen.findByRole("button", {
-        name: "+ Add component",
+        name: "+ Add section",
       })
     );
 
     await ui.click(
       screen.getByRole("button", {
-        name: "Add component",
+        name: "Add section",
       })
     );
 
     expect(
       await screen.findByText(
-        "Component name is required."
+        "Section name is required."
       )
     ).toBeInTheDocument();
 
@@ -496,7 +496,7 @@ describe("project components", () => {
 
     await ui.click(
       await screen.findByRole("button", {
-        name: "+ Add component",
+        name: "+ Add section",
       })
     );
 
@@ -507,7 +507,7 @@ describe("project components", () => {
 
     await ui.click(
       screen.getByRole("button", {
-        name: "Add component",
+        name: "Add section",
       })
     );
 
@@ -531,7 +531,7 @@ describe("project components", () => {
 
     await ui.click(
       await screen.findByRole("button", {
-        name: "+ Add component",
+        name: "+ Add section",
       })
     );
 
@@ -551,7 +551,7 @@ describe("project components", () => {
 
     await ui.click(
       screen.getByRole("button", {
-        name: "Add component",
+        name: "Add section",
       })
     );
 
@@ -690,12 +690,24 @@ describe("project components", () => {
 
     expect(previousVersion.status).toBe("For Revision");
 
+    // Seed a formal review association for the existing revision task.
+    const linkedFeedback = server.feedback.find(item =>
+      String(item.componentId) === String(component.id) &&
+      item.type === "Feedback" && item.status !== "Superseded" &&
+      server.tasks.some(task => !task.archived &&
+        String(task.componentId) === String(component.id) &&
+        String(task.feedbackId) === String(item.id))
+    );
+    expect(linkedFeedback).toBeDefined();
+    linkedFeedback.sourceSubmissionId = previousVersion.id;
+
+
     reopen(`/dashboard/components/details?id=${component.id}`);
 
+    await ui.click(await screen.findByRole("button", { name: "Workflow" }));
+    await ui.click(await screen.findByRole("button", { name: "Resubmit revised work" }));
     await ui.type(
-      await screen.findByLabelText(
-        "Submission reference or document link"
-      ),
+      await screen.findByLabelText("Document link"),
       "https://example.com/revised-chapter"
     );
 
@@ -769,7 +781,7 @@ describe("project components", () => {
     reopen(`/dashboard/components/details?id=${component.id}`);
 
     expect(
-      await screen.findByText("Submission History")
+      await screen.findByText(/^Submission History \(/)
     ).toBeInTheDocument();
 
     expect(
@@ -932,6 +944,18 @@ describe("revision workflow", () => {
     expect(previousVersion).toBeDefined();
     expect(previousVersion.status).toBe("For Revision");
 
+    // Seed a formal review association for the existing revision task.
+    const linkedFeedback = server.feedback.find(item =>
+      String(item.componentId) === String(component.id) &&
+      item.type === "Feedback" && item.status !== "Superseded" &&
+      server.tasks.some(task => !task.archived &&
+        String(task.componentId) === String(component.id) &&
+        String(task.feedbackId) === String(item.id))
+    );
+    expect(linkedFeedback).toBeDefined();
+    linkedFeedback.sourceSubmissionId = previousVersion.id;
+
+
     const incompleteTasks = server.tasks.filter(
       task =>
         task.projectId === TEST_PROJECT_ID &&
@@ -942,15 +966,12 @@ describe("revision workflow", () => {
 
     expect(incompleteTasks.length).toBeGreaterThan(0);
 
-    expect(
-      await screen.findByText(
-        /Complete the remaining.*revision task.*before resubmitting/i
-      )
-    ).toBeInTheDocument();
+    const blockedCard = await screen.findByRole("article", { name: component.name });
+    expect(within(blockedCard).getByRole("link", { name: "View next actions" })).toBeVisible();
 
     expect(
       screen.queryByRole("link", {
-        name: "Resubmit work",
+        name: "Prepare resubmission",
       })
     ).not.toBeInTheDocument();
 
@@ -963,9 +984,11 @@ describe("revision workflow", () => {
       )
     ).toBeInTheDocument();
 
+    expect(screen.getByRole("button", { name: "Resubmit revised work" })).toBeDisabled();
+
     expect(
       screen.queryByLabelText(
-        "Submission reference or document link"
+        "Document link"
       )
     ).not.toBeInTheDocument();
 
@@ -1038,7 +1061,7 @@ describe("revision workflow", () => {
 
     await ui.click(
       within(readyCard).getByRole("link", {
-        name: "Resubmit work",
+        name: "Prepare resubmission",
       })
     );
 
@@ -1050,10 +1073,10 @@ describe("revision workflow", () => {
       new URLSearchParams(window.location.search).get("id")
     ).toBe(String(component.id));
 
+    await ui.click(await screen.findByRole("button", { name: "Workflow" }));
+    await ui.click(await screen.findByRole("button", { name: "Resubmit revised work" }));
     await ui.type(
-      await screen.findByLabelText(
-        "Submission reference or document link"
-      ),
+      await screen.findByLabelText("Document link"),
       "https://example.com/completed-revision"
     );
 
@@ -1121,6 +1144,8 @@ describe("revision workflow", () => {
     expect(
       new URLSearchParams(window.location.search).get("id")
     ).toBe(String(component.id));
+
+    await ui.click(await screen.findByRole("button", { name: "Tasks" }));
 
     await screen.findByRole("link", {
       name: "Manage next actions",
@@ -1283,7 +1308,7 @@ describe("project management", () => {
 
     await ui.click(
       within(card).getByText(
-        "Delete Project"
+        "Archive Project"
       )
     );
 
@@ -1705,20 +1730,12 @@ describe("layout: header and sidebar", () => {
       sidebar.querySelectorAll(".nav-group")
     ).map((element) => element.textContent.trim());
 
-    expect(headings).toEqual([
-      "Main",
-      "Workspace",
-      "Project Management",
-    ]);
+    expect(headings).toEqual(["Workspace"]);
 
     const expectedLinks = [
-      ["Overview", "/dashboard/overview"],
+      ["Dashboard", "/dashboard/overview"],
       ["Project Sections", "/dashboard/components/list"],
       ["Next Actions", "/dashboard/team/tasks"],
-      ["Feedback", "/dashboard/feedback/all"],
-      ["Submissions", null],
-      ["Resources", null],
-      ["Activity & History", null],
       ["Team Members", "/dashboard/team/members"],
       ["Project Settings", "/dashboard/project-settings"],
     ];
@@ -1736,6 +1753,10 @@ describe("layout: header and sidebar", () => {
     }
 
     for (const obsoleteLabel of [
+      "Feedback",
+      "Submissions",
+      "Resources",
+      "Activity & History",
       "Feedback Journal",
       "Clarification Tracker",
       "Revision History",

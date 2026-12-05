@@ -1,9 +1,10 @@
+import Modal from "./Modal";
 
 import { useRef, useState } from "react";
 import { useProject } from "../../context/ProjectContext";
 
 import { getProjectPermissions } from "../../utils/projectPermissions";
-import { Card } from "../ui";
+
 
 const COMPONENT_TYPES = [
   "Chapter",
@@ -173,7 +174,7 @@ export default function ComponentForm({
         : !permissions.canCreateComponent
     ) {
       setError(
-        "You do not have permission to save this component."
+        "You do not have permission to save this section."
       );
 
       return;
@@ -183,13 +184,13 @@ export default function ComponentForm({
     const description = form.description.trim();
 
     if (!name) {
-      setError("Component name is required.");
+      setError("Section name is required.");
       return;
     }
 
     if (name.length > 200) {
       setError(
-        "Component name cannot exceed 200 characters."
+        "Section name cannot exceed 200 characters."
       );
 
       return;
@@ -209,7 +210,7 @@ export default function ComponentForm({
     }
 
     if (!COMPONENT_TYPES.includes(form.type)) {
-      setError("Choose a valid component type.");
+      setError("Choose a valid section type.");
       return;
     }
 
@@ -291,7 +292,7 @@ export default function ComponentForm({
         err?.response?.data?.message ||
         err?.response?.data?.error ||
         err?.message ||
-        "Something went wrong while saving the component."
+        "Something went wrong while saving the section."
       );
     } finally {
       savingRef.current = false;
@@ -312,11 +313,11 @@ export default function ComponentForm({
   ======================================== */
 
   return (
-    <Card
+    <Modal busy={saving} onClose={onCancel}
       title={
         initial
-          ? "Edit component"
-          : "Add component"
+          ? "Edit section"
+          : "Add section"
       }
     >
       <form
@@ -346,7 +347,7 @@ export default function ComponentForm({
             disabled={saving}
             required
             aria-invalid={
-              error === "Component name is required."
+              error === "Section name is required."
             }
           />
         </label>
@@ -580,10 +581,10 @@ export default function ComponentForm({
               ? "Saving..."
               : initial
                 ? "Save changes"
-                : "Add component"}
+                : "Add section"}
           </button>
         </div>
       </form>
-    </Card>
+    </Modal>
   );
 }

@@ -1,10 +1,14 @@
+import useMutation from "../../hooks/useMutation";
+import FormError from "../../components/common/FormError";
+
 import { Link } from "react-router-dom";
 import { filterSectionRecords } from "../../utils/sectionNavigation";
 import { useSectionContext } from "../../components/common/SectionContextBar";
-import { validateTaskCreation } from "../../utils/feedbackLifecycle";
 
 import { useEffect, useState } from "react";
 import { useProject } from "../../context/ProjectContext";
+import TaskStatusControl from "../../components/common/TaskStatusControl";
+import RevisionTaskForm from "../../components/common/RevisionTaskForm";
 
 import {
   Card,
@@ -36,62 +40,7 @@ const validEmail = (email) =>
     email.trim()
   );
 
-const succeeded = (result) =>
-  result !== null && result !== false;
-
 const CUSTOM_ROLE = "__custom__";
-
-function useMutation() {
-  const { clearError } = useProject();
-
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-
-  const execute = async (action) => {
-    if (busy) return false;
-
-    setBusy(true);
-    setError("");
-    clearError?.();
-
-    try {
-      const result = await action();
-
-      if (!succeeded(result)) {
-        setError(
-          "The operation could not be completed. Check the error message and try again."
-        );
-
-        return false;
-      }
-
-      return true;
-    } catch {
-      setError(
-        "Something went wrong. Please try again."
-      );
-
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return {
-    busy,
-    error,
-    setError,
-    execute,
-  };
-}
-
-function FormError({ error }) {
-  return error ? (
-    <div className="alert error full" role="alert">
-      {error}
-    </div>
-  ) : null;
-}
 
 /* ==========================================
    ACADEMIC ROLE SELECTOR
@@ -665,347 +614,14 @@ function MemberCard({
    TASK CREATION
 ========================================== */
 
-const initialTask = () => ({
-  title: "",
-  description: "",
-  assignee: "",
-  componentId: "",
-  feedbackId: "",
-  due: "",
-  priority: "Medium",
-});
-
-function AddTask({ permissions }) {
-  const { data, actions } = useProject();
-
-  const { componentId, invalid } = useSectionContext();
-
-  const newTaskForm = () => ({
-    ...initialTask(),
-    componentId,
-  });
-
-  const [form, setForm] = useState(
-    newTaskForm
-  );
-
-  const {
-    busy,
-    error,
-    setError,
-    execute,
-  } = useMutation();
-
-  const lifecycleContext = {
-    projectId: data.project?.id,
-    components: data.components || [],
-    feedbackAll: data.feedbackHistory || [],
-  };
-
-  const components = lifecycleContext.components.filter(
-    (component) =>
-      (!componentId ||
-        String(component.id) === String(componentId)) &&
-      !validateTaskCreation({
-        ...lifecycleContext,
-        componentId: component.id,
-      })
-  );
-
-  const availableFeedback = (data.feedback || []).filter(
-    (item) =>
-      item.type === "feedback" &&
-      String(item.componentId) === String(form.componentId) &&
-      !validateTaskCreation({
-        ...lifecycleContext,
-        componentId: form.componentId,
-        feedbackId: item.id,
-      })
-  );
-
-  const selectedComponent = components.find(
-    (component) =>
-      String(component.id) === String(form.componentId)
-  );
-
-  const assignee = permissions.isOwner
-    ? form.assignee
-    : permissions.defaultAssignee;
-
-  const set = (key) => (event) => {
-    const value = event.target.value;
-
-    setForm((previous) => ({
-      ...previous,
-      [key]: value,
-
-      ...(key === "componentId"
-        ? { feedbackId: "" }
-        : {}),
-    }));
-
-    setError("");
-  };
-
-  const submit = async (event) => {
-    event.preventDefault();
-
-    if (invalid) {
-      return setError(
-        "The selected project section is unavailable."
-      );
-    }
-
-    if (
-      componentId &&
-      String(form.componentId) !== String(componentId)
-    ) {
-      return setError(
-        "This task must belong to the selected section."
-      );
-    }
-
-    if (!form.title.trim()) {
-      return setError(
-        "Enter a task title."
-      );
-    }
-
-    const validation = validateTaskCreation({
-      ...lifecycleContext,
-      componentId: form.componentId,
-      feedbackId: form.feedbackId,
-    });
-
-    if (validation) {
-      return setError(validation);
-    }
-
-    if (
-      !permissions.canAssignTaskTo(assignee)
-    ) {
-      return setError(
-        "Choose an eligible registered member."
-      );
-    }
-
-    if (
-      form.feedbackId &&
-      !availableFeedback.some(
-        (item) => String(item.id) === String(form.feedbackId)
-      )
-    ) {
-      return setError(
-        "Choose an active feedback item."
-      );
-    }
-
-    const ok = await execute(() =>
-      actions.addTask({
-        ...form,
-        title: form.title.trim(),
-        description: form.description.trim(),
-        assignee,
-      })
-    );
-
-    if (ok) {
-      setForm(newTaskForm());
-    }
-  };
-
-  if (!permissions.canCreateTask) {
-    return null;
-  }
-
-  return (
-    <Card
-      title={
-        permissions.isOwner
-          ? "Assign a task"
-          : "Create your task"
-      }
-    >
-      {components.length === 0 ? (
-        <Empty
-          text={
-            componentId
-              ? "Tasks cannot be added to this section in its current status."
-              : "No eligible sections. Create a section that is not approved."
-          }
-        />
-      ) : (
-        <form
-          className="form row"
-          onSubmit={submit}
-        >
-          <FormError error={error} />
-
-          {!permissions.isOwner && (
-            <div className="full">
-              <small className="muted">
-                Tasks you create are assigned
-                to your own membership.
-              </small>
-            </div>
-          )}
-
-          <label className="full">
-            Task
-
-            <input
-              value={form.title}
-              onChange={set("title")}
-              placeholder="e.g. Revise the methodology"
-              disabled={busy}
-              required
-            />
-          </label>
-
-          <label className="full">
-            Description
-
-            <textarea
-              rows={3}
-              value={form.description}
-              onChange={set("description")}
-              placeholder="Describe what needs to be completed"
-              disabled={busy}
-            />
-          </label>
-
-          <label>
-            Component
-
-            <select
-              value={form.componentId}
-              onChange={set("componentId")}
-              disabled={busy || Boolean(componentId) || invalid}
-              required
-            >
-              <option value="">
-                Select a component
-              </option>
-
-              {components.map((component) => (
-                <option
-                  key={component.id}
-                  value={component.id}
-                >
-                  {component.name}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label>
-            Related feedback (optional)
-
-            <select
-              value={form.feedbackId}
-              onChange={set("feedbackId")}
-              disabled={
-                busy || !selectedComponent
-              }
-            >
-              <option value="">
-                General task
-              </option>
-
-              {availableFeedback.map(
-                (item) => (
-                  <option
-                    key={item.id}
-                    value={item.id}
-                  >
-                    {item.text.length > 80
-                      ? `${item.text.slice(0, 80)}...`
-                      : item.text}
-                  </option>
-                )
-              )}
-            </select>
-          </label>
-
-          <label>
-            Assign to
-
-            <select
-              value={assignee}
-              onChange={set("assignee")}
-              disabled={
-                busy || !permissions.isOwner
-              }
-            >
-              {permissions.isOwner && (
-                <option value="">
-                  - Unassigned -
-                </option>
-              )}
-
-              {permissions.assignableMembers.map(
-                (member) => (
-                  <option
-                    key={member.id}
-                    value={member.id}
-                  >
-                    {member.name}
-                  </option>
-                )
-              )}
-            </select>
-          </label>
-
-          <label>
-            Deadline
-
-            <input
-              type="date"
-              value={form.due}
-              onChange={set("due")}
-              disabled={busy}
-            />
-          </label>
-
-          <label>
-            Priority
-
-            <select
-              value={form.priority}
-              onChange={set("priority")}
-              disabled={busy}
-            >
-              {TASK_PRIORITIES.map(
-                (priority) => (
-                  <option
-                    key={priority}
-                    value={priority}
-                  >
-                    {priority}
-                  </option>
-                )
-              )}
-            </select>
-          </label>
-
-          <button
-            className="btn"
-            type="submit" disabled={busy || invalid || !selectedComponent}
-          >
-            {busy ? "Adding..." : "Add task"}
-          </button>
-        </form>
-      )}
-    </Card>
-  );
-}
-
 /* ==========================================
    TASK TABLE ROW
 ========================================== */
 
 function TaskRow({ task, permissions }) {
   const { data, actions, compName, memberName } = useProject();
+
+  const [editing, setEditing] = useState(false);
 
   const {
     busy,
@@ -1019,57 +635,72 @@ function TaskRow({ task, permissions }) {
 
   const approved = component?.status === "Approved";
 
+  const active = Boolean(component) &&
+    !component.archived &&
+    !task.archived;
+
   const canUpdate =
-    Boolean(component) &&
+    active &&
+    !approved &&
     permissions.canUpdateTask(task);
 
-  const canUpdateStatus =
-    canUpdate &&
-    (!approved || task.status !== "Done");
-
   const canArchive =
-    Boolean(component) &&
+    active &&
     !approved &&
     permissions.canDeleteTask;
 
-  const allowedStatuses = TASK_STATUSES.filter(
-    (status) =>
-      !approved ||
-      status === task.status ||
-      status === "Done"
-  );
-
   const canAssign =
+    active &&
+    !approved &&
     permissions.canAssignOthers;
+
+  const canEdit =
+    canUpdate || canAssign || canArchive;
+
+  const showEditor = editing && canEdit;
 
   const eligibleMembers =
     permissions.assignableMembers;
 
   const hasCurrentAssignee =
     eligibleMembers.some(
-      (member) => member.id === task.assignee
+      (member) =>
+        String(member.id) === String(task.assignee)
     );
 
-  const update = (patch) =>
-    execute(() =>
-      actions.updateTask(task.id, patch)
-    );
+  const assigneeName = task.assignee
+    ? task.assigneeName ||
+      memberName(task.assignee) ||
+      "Unknown member"
+    : "Unassigned";
 
-  const updateStatus = (status) => {
+  const update = (patch) => {
+    if (busy || !active || approved) return;
+
     if (
-      !canUpdateStatus ||
-      !allowedStatuses.includes(status)
+      Object.hasOwn(patch, "assignee") &&
+      !canAssign
+    ) {
+      return;
+    }
+
+    if (
+      (
+        Object.hasOwn(patch, "priority") ||
+        Object.hasOwn(patch, "due")
+      ) &&
+      !canUpdate
     ) {
       return;
     }
 
     return execute(() =>
-      actions.setTaskStatus(task.id, status)
+      actions.updateTask(task.id, patch)
     );
   };
 
   const remove = async () => {
-    if (!canArchive) return;
+    if (!canArchive || busy) return;
 
     if (
       !window.confirm(
@@ -1102,7 +733,7 @@ function TaskRow({ task, permissions }) {
                 className="muted"
                 to={`/dashboard/feedback/details?id=${encodeURIComponent(task.feedbackId)}&componentId=${encodeURIComponent(task.componentId)}`}
               >
-                <small>View related feedback →</small>
+                <small>View related feedback</small>
               </Link>
             </div>
           )}
@@ -1115,7 +746,7 @@ function TaskRow({ task, permissions }) {
         </td>
 
         <td>
-          {canUpdate ? (
+          {showEditor && canUpdate ? (
             <select
               aria-label={`Priority for ${task.title}`}
               value={task.priority}
@@ -1138,12 +769,12 @@ function TaskRow({ task, permissions }) {
               )}
             </select>
           ) : (
-            task.priority
+            task.priority || "-"
           )}
         </td>
 
         <td>
-          {canAssign ? (
+          {showEditor && canAssign ? (
             <select
               aria-label={`Assignee for ${task.title}`}
               value={task.assignee || ""}
@@ -1155,7 +786,7 @@ function TaskRow({ task, permissions }) {
               }
             >
               <option value="">
-                - Unassigned -
+                Unassigned
               </option>
 
               {task.assignee &&
@@ -1164,8 +795,7 @@ function TaskRow({ task, permissions }) {
                     value={task.assignee}
                     disabled
                   >
-                    {task.assigneeName ||
-                      memberName(task.assignee)}
+                    {assigneeName}
                     {" (legacy assignment)"}
                   </option>
                 )}
@@ -1180,8 +810,7 @@ function TaskRow({ task, permissions }) {
               ))}
             </select>
           ) : (
-            task.assigneeName ||
-            memberName(task.assignee)
+            assigneeName
           )}
         </td>
 
@@ -1200,7 +829,7 @@ function TaskRow({ task, permissions }) {
         </td>
 
         <td>
-          {canUpdate ? (
+          {showEditor && canUpdate ? (
             <input
               type="date"
               aria-label={`Deadline for ${task.title}`}
@@ -1220,41 +849,55 @@ function TaskRow({ task, permissions }) {
         </td>
 
         <td>
-          {canUpdateStatus ? (
-            <select
-              aria-label={`Status for ${task.title}`}
-              value={task.status}
-              disabled={busy}
-              onChange={(event) =>
-                updateStatus(event.target.value)
-              }
-            >
-              {allowedStatuses.map((status) => (
-                <option
-                  key={status}
-                  value={status}
-                >
-                  {status}
-                </option>
-              ))}
-            </select>
-          ) : (
-            task.status
-          )}
+          <TaskStatusControl
+            task={task}
+            component={component}
+            permissions={permissions}
+            disabled={busy}
+            execute={execute}
+          />
         </td>
 
         <td>
-          {canArchive && (
-            <button
-              type="button"
-              className="btn ghost small danger"
-              aria-label="Delete task"
-              title={`Delete ${task.title}`}
-              disabled={busy}
-              onClick={remove}
+          {canEdit && (
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "flex-start",
+                gap: 6,
+              }}
             >
-              Delete
-            </button>
+              <button
+                type="button"
+                className="btn ghost small"
+                aria-label={
+                  showEditor
+                    ? `Close editing for ${task.title}`
+                    : `Edit details for ${task.title}`
+                }
+                aria-expanded={showEditor}
+                disabled={busy}
+                onClick={() =>
+                  setEditing((previous) => !previous)
+                }
+              >
+                {showEditor ? "Done" : "Edit details"}
+              </button>
+
+              {showEditor && canArchive && (
+                <button
+                  type="button"
+                  className="btn ghost small danger"
+                  aria-label="Delete task"
+                  title={`Delete ${task.title}`}
+                  disabled={busy}
+                  onClick={remove}
+                >
+                  Delete
+                </button>
+              )}
+            </div>
           )}
         </td>
       </tr>
@@ -1269,6 +912,7 @@ function TaskRow({ task, permissions }) {
     </>
   );
 }
+
 
 /* ==========================================
    RESPONSIBILITY MANAGEMENT
@@ -1792,10 +1436,12 @@ export default function Team({ view }) {
 
   const [filters, setFilters] =
     useState({ ...EMPTY_FILTER });
+  const [taskScope, setTaskScope] = useState("all");
 
   useEffect(() => {
     setFilters({ ...EMPTY_FILTER });
-  }, [projectId]);
+    setTaskScope("all");
+  }, [projectId, user?.id]);
 
   const activeMembers = members.filter(
     (member) => member.active !== false
@@ -1869,7 +1515,14 @@ export default function Team({ view }) {
       .trim()
       .toLowerCase();
 
-    const shownTasks = filterSectionRecords(tasks, componentId)
+    const sectionTasks = filterSectionRecords(tasks, componentId);
+    const myMemberId = permissions.currentMember?.id;
+    const isMine = (task) => myMemberId != null && task.assignee != null &&
+      String(task.assignee) === String(myMemberId);
+    const shownTasks = sectionTasks
+      .filter(task => taskScope === "mine" ? isMine(task) :
+        taskScope === "open" ? task.status !== "Done" :
+        taskScope === "done" ? task.status === "Done" : true)
       .filter(
         (task) =>
           (
@@ -1887,7 +1540,7 @@ export default function Team({ view }) {
           ) &&
           (
             !filters.member ||
-            task.assignee === filters.member
+            String(task.assignee) === String(filters.member)
           ) &&
           inDates(
             task.due,
@@ -1912,8 +1565,6 @@ export default function Team({ view }) {
       <>
         {requestError}
 
-
-
         <FilterBar
           value={filters}
           onChange={setFilters}
@@ -1927,6 +1578,20 @@ export default function Team({ view }) {
         />
 
         <Card title="Next Actions">
+          <div role="group" aria-label="Task scope" style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
+            {[
+              ["all", `All tasks (${sectionTasks.length})`],
+              ...(!permissions.isAdviser && myMemberId != null ? [["mine", `Assigned to me (${sectionTasks.filter(isMine).length})`]] : []),
+              ["open", `Open (${sectionTasks.filter(task => task.status !== "Done").length})`],
+              ["done", `Completed (${sectionTasks.filter(task => task.status === "Done").length})`],
+            ].map(([scope, label]) => (
+              <button key={scope} type="button" className="btn" aria-pressed={taskScope === scope}
+                style={{ fontWeight: taskScope === scope ? 700 : 400, outline: taskScope === scope ? "2px solid currentColor" : undefined }}
+                onClick={() => { setTaskScope(scope); setFilters({ ...EMPTY_FILTER }); }}>
+                {label}
+              </button>
+            ))}
+          </div>
           {permissions.isAdviser ? (
             <p className="muted">
               Monitor student revision tasks, deadlines
@@ -1946,7 +1611,7 @@ export default function Team({ view }) {
             </p>
           )}
 
-          {tasks.length === 0 ? (
+          {sectionTasks.length === 0 ? (
             <Empty text="No tasks yet." />
           ) : shownTasks.length === 0 ? (
             <Empty
@@ -1982,7 +1647,7 @@ export default function Team({ view }) {
         </Card>
 
         {permissions.canCreateTask && (
-          <AddTask
+          <RevisionTaskForm
             key={projectId}
             permissions={permissions}
           />

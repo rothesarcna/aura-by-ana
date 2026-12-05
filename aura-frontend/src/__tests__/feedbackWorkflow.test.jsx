@@ -979,6 +979,14 @@ describe("submission-generated feedback integration", () => {
 
     openSectionWorkspace();
 
+    const panelUser = userEvent.setup();
+
+    await panelUser.click(await screen.findByRole("button", { name: "Workflow" }));
+    const history = await screen.findByText(/^Submission History \(/);
+    if (!history.closest("details").open) {
+      await panelUser.click(history);
+    }
+
     const link =
       await screen.findByRole(
         "link",
@@ -1067,6 +1075,14 @@ describe("submission-generated feedback integration", () => {
 
     openSectionWorkspace();
 
+    const panelUser = userEvent.setup();
+
+    await panelUser.click(await screen.findByRole("button", { name: "Workflow" }));
+    const history = await screen.findByText(/^Submission History \(/);
+    if (!history.closest("details").open) {
+      await panelUser.click(history);
+    }
+
     const link =
       await screen.findByRole(
         "link",
@@ -1093,4 +1109,3 @@ describe("submission-generated feedback integration", () => {
     ).toBe(String(section.id));
   });
 });
-

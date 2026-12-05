@@ -1,5 +1,11 @@
+import { Assistant } from "../../pages/feedback/Feedback";
+import NextActionSuggestions from "../../pages/feedback/NextActionSuggestions";
+import { useProject } from "../../context/ProjectContext";
+import { getSectionWorkflow } from "../../utils/sectionWorkflow";
 import { sectionRoute } from "../../utils/sectionNavigation";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
+import { getLatestSubmission } from "../../utils/submissionLifecycle";
+import { useState, useEffect } from "react";
 
 import {
   Card,
@@ -10,6 +16,9 @@ import {
 } from "../ui";
 
 import SubmissionPanel from "./SubmissionPanel";
+import TaskStatusControl from "./TaskStatusControl";
+import RevisionTaskForm from "./RevisionTaskForm";
+import { validateTaskCreation } from "../../utils/feedbackLifecycle";
 import "./SectionWorkspace.css";
 
 const sameId = (a, b) =>
@@ -36,139 +45,13 @@ const bySection = (items, componentId) =>
       sameId(item.componentId, componentId)
   );
 
-function getGuidance(
-  component,
-  permissions,
-  openTasks,
-  unplannedFeedback
-) {
-  const status = component.status;
-
-  if (component.approvalConflict) {
-    return {
-      title: "Unfinished tasks require attention",
-      text: permissions.isAdviser
-        ? "Students still have unfinished tasks associated with this approved section."
-        : "Complete the remaining authorized tasks associated with this approved section.",
-      href: sectionRoute("/dashboard/team/tasks", component.id),
-      label: "View revision tasks",
-    };
-  }
-
-  if (status === "Approved") {
-    return {
-      title: "Section approved",
-      text: "This section has completed its academic review workflow. Its records remain available for reference.",
-    };
-  }
-
-  if (permissions.isAdviser) {
-    if (permissions.canReviewComponent(component)) {
-      return {
-        title: "Submission requires review",
-        text: "Examine the submitted work and record your academic review decision below.",
-        href: "#section-submissions",
-        label: "Review submission",
-      };
-    }
-
-    return {
-      title: "Monitor student progress",
-      text: "Review the section's feedback, clarification requests and revision tasks while students prepare their work.",
-      href: "#section-feedback",
-      label: "View feedback",
-    };
-  }
-
-  if (status === "For Revision" && openTasks > 0) {
-    return {
-      title: "Complete remaining revisions",
-      text: `${openTasks} unfinished task${openTasks === 1 ? "" : "s"} must be completed before resubmission.`,
-      href: "#section-tasks",
-      label: "View remaining tasks",
-    };
-  }
-
-  if (
-    status === "For Revision" &&
-    unplannedFeedback > 0 &&
-    permissions.canCreateTask
-  ) {
-    return {
-      title: "Review feedback and plan revisions",
-      text: `${unplannedFeedback} open feedback item(s) have no linked revision tasks. Review the comments and create actions where necessary.`,
-      href: "#section-feedback",
-      label: "Review feedback",
-    };
-  }
-
-  if (permissions.canSubmitComponent(component)) {
-    return {
-      title:
-        status === "For Revision"
-          ? "Ready for resubmission"
-          : "Prepare your submission",
-      text:
-        status === "For Revision"
-          ? "The remaining revision tasks are complete. Check your revised work before resubmitting."
-          : "Prepare your academic work and submit its reference when it is ready for review.",
-      href: "#section-submissions",
-      label:
-        status === "For Revision"
-          ? "Resubmit work"
-          : "Prepare submission",
-    };
-  }
-
-  if (permissions.canReviewComponent(component)) {
-    return {
-      title: "Record academic review",
-      text: "Record the authorized external adviser decision using the submission panel.",
-      href: "#section-submissions",
-      label: "View review options",
-    };
-  }
-
-  return {
-    title: "Awaiting academic review",
-    text: "Monitor feedback and clarification requests while waiting for the review outcome.",
-    href: "#section-feedback",
-    label: "View feedback",
-  };
+function formatCount(count, singular, plural = `${singular}s`) {
+  return `${count} ${count === 1 ? singular : plural}`;
 }
 
-function WorkspaceLink({ href, children }) {
-  if (href.startsWith("#")) {
-    return (
-      <a className="btn ghost small" href={href}>
-        {children}
-      </a>
-    );
-  }
-
-  return (
-    <Link className="btn ghost small" to={href}>
-      {children}
-    </Link>
-  );
+function formatOpenSummary(open, total) {
+  return `${open} open / ${total} total`;
 }
-
-function Metric({ label, value, description }) {
-  return (
-    <div className="sx-metric">
-      <span className="sx-metric-label">
-        {label}
-      </span>
-
-      <strong>{value}</strong>
-
-      <small className="muted">
-        {description}
-      </small>
-    </div>
-  );
-}
-
 function RecordList({ items, empty, render }) {
   if (!items.length) {
     return <Empty text={empty} />;
@@ -223,6 +106,32 @@ function FeedbackRecord({ item }) {
   );
 }
 
+function GuidedPanel({
+  id,
+  title,
+  summary,
+  expanded,
+  children,
+}) {
+  return (
+    <section
+      id={id}
+      className={`sx-guided-panel${expanded ? " is-expanded" : ""}`}
+      hidden={!expanded}
+    >
+      <h3 className="sx-tab-heading">{title}</h3>
+      <p className="muted sx-tab-summary">{summary}</p>
+      <div
+        id={`${id}-content`}
+        hidden={!expanded}
+        className="sx-panel-content"
+      >
+        {children}
+      </div>
+    </section>
+  );
+}
+
 export default function SectionWorkspace({
   component,
   components = [],
@@ -232,6 +141,54 @@ export default function SectionWorkspace({
   onSelect,
 }) {
   const componentId = component.id;
+  const { actions, remote } = useProject();
+  const location = useLocation();
+
+  const requestedPanel = new URLSearchParams(
+    location.search
+  ).get("panel");
+
+  const allowedPanels = [
+    "section-feedback",
+    "section-clarifications",
+    "section-tasks",
+    "section-submissions",
+    "section-resources",
+    "section-history",
+  ];
+
+  const selectedPanel = allowedPanels.includes(
+    requestedPanel
+  )
+    ? requestedPanel
+    : null;
+
+  const [taskDraft, setTaskDraft] = useState(null);
+
+  useEffect(() => {
+    setTaskDraft(null);
+  }, [componentId]);
+
+  const canCreateSectionTask =
+    permissions.canCreateTask &&
+    !validateTaskCreation({
+      projectId: data.project?.id,
+      components: data.components || components,
+      feedbackAll: data.feedbackHistory || [],
+      componentId,
+    });
+
+  const canCreateLinkedTask = (item) =>
+    canCreateSectionTask &&
+    item.type === "feedback" &&
+    item.status === "Open" &&
+    !validateTaskCreation({
+      projectId: data.project?.id,
+      components: data.components || components,
+      feedbackAll: data.feedbackHistory || [],
+      componentId,
+      feedbackId: item.id,
+    });
 
   const feedback = bySection(
     data.feedback,
@@ -294,21 +251,50 @@ export default function SectionWorkspace({
     (item) => item.status === "Open"
   ).length;
 
-  const unplannedFeedback = academicFeedback.filter(
-    (item) =>
-      item.status === "Open" &&
-      !tasks.some((task) =>
-        sameId(task.feedbackId, item.id)
-      )
-  ).length;
-
-  const guidance = getGuidance(
+  const workflow = getSectionWorkflow(
     component,
     permissions,
-    openTasks,
-    unplannedFeedback
+    data.feedback || [],
+    data
   );
 
+  const guidance = {
+    title: workflow.title,
+    text: workflow.description,
+    href: `#${workflow.panel}`,
+    label: workflow.action,
+  };
+
+  const recommendedPanel = workflow.panel;
+
+const [expandedPanel, setExpandedPanel] =
+    useState(selectedPanel || "section-submissions");
+
+  useEffect(() => {
+    const panel = selectedPanel || "section-submissions";
+
+    setExpandedPanel(panel);
+
+    if (!selectedPanel) return;
+
+    const frame = requestAnimationFrame(() => {
+      document
+        .getElementById(panel)
+        ?.scrollIntoView?.({
+          behavior: "smooth",
+          block: "start",
+        });
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [componentId, selectedPanel]);
+
+
+
+  const latest = getLatestSubmission(data.submissions || [], componentId);
+  const cycleFeedback = academicFeedback.filter(item => sameId(item.sourceSubmissionId, latest?.id));
+  const revisionFeedback = cycleFeedback.length ? cycleFeedback : academicFeedback.filter(item => item.status === "Open");
+  const stage = ({ Pending: 0, Submitted: 1, "Under Review": 1, "For Revision": workflow.key === "resubmit" ? 3 : 2, Resubmitted: 3, Approved: 4 })[component.status] ?? 0;
   const assigneeName = (task) =>
     task.assigneeName ||
     (data.members || []).find(
@@ -391,107 +377,97 @@ export default function SectionWorkspace({
         </div>
       </section>
 
-<Card title="Recommended next step">
-            <div className="sx-guidance">
-              <h3>{guidance.title}</h3>
-
-              <p className="muted">
-                {guidance.text}
-              </p>
-
-              {guidance.href && (
-                <WorkspaceLink href={guidance.href}>
-                  {guidance.label}
-                </WorkspaceLink>
-              )}
-            </div>
-          </Card>
-
-      <nav
-        className="sx-navigation"
-        aria-label="Section workspace navigation"
-      >
-        <a href="#section-overview">Overview</a>
-        <a href="#section-submissions">Submissions</a>
-        <a href="#section-feedback">Feedback</a>
-        <a href="#section-tasks">Next Actions</a>
-        <a href="#section-resources">Resources</a>
-        <a href="#section-history">Activity</a>
+      <nav className="sx-tabs" aria-label="Section workspace views">
+        {[
+          ["section-submissions", "Workflow"],
+          ["section-feedback", "Feedback"],
+          ["section-tasks", "Tasks"],
+          ["section-history", "History"],
+          ["section-resources", "Resources"],
+        ].map(([id, label]) => (
+          <button key={id} type="button" className="sx-tab"
+            aria-pressed={expandedPanel === id || (id === "section-feedback" && expandedPanel === "section-clarifications")}
+            onClick={() => setExpandedPanel(id)}>
+            {label}
+          </button>
+        ))}
       </nav>
-
-      <section id="section-overview">
-        <div className="sx-metrics">
-
-          <Metric
-            label="Revision tasks"
-            value={`${completedTasks}/${totalTasks}`}
-            description={`${openTasks} remaining`}
-          />
-
-          <Metric
-            label="Open feedback"
-            value={unresolvedFeedback}
-            description={`${academicFeedback.length} current records`}
-          />
-
-          <Metric
-            label="Open clarifications"
-            value={openClarifications}
-            description={`${clarifications.length} current requests`}
-          />
-        </div>
-
-        <div className="sx-progress-layout">
-          <Card title="Section work progress">
-            <div className="sx-progress">
-              <strong>{progress}%</strong>
-
-              <ProgressBar value={progress} />
-
-              <small className="muted">
-                {completedTasks} of {totalTasks} tasks completed
-              </small>
-
-              {totalTasks === 0 && (
-                <small className="muted">
-                  {component.status === "Approved"
-                    ? "Approved section"
-                    : "No tasks yet"}
-                </small>
-              )}
-            </div>
-
-            {component.approvalConflict && (
-              <p className="danger" role="status">
-                Approved with unfinished tasks
-              </p>
+      <section id="section-submissions" hidden={expandedPanel !== "section-submissions"} className="sx-flow">
+        <ol className="sx-flow-steps" aria-label="Submission workflow">
+          {["Submit", "Review", "Revise", "Resubmit", "Approve"].map((label, index) => (
+            <li key={label} aria-current={index === stage ? "step" : undefined} className={index === stage ? "current" : ""}>
+              <span>{index + 1}</span>{label}
+            </li>
+          ))}
+        </ol>
+        <div className="sx-flow-guidance"><strong>{guidance.title}</strong><p className="muted">{guidance.text}</p></div>
+        {component.approvalConflict && <p className="danger">Approved with unfinished tasks</p>}
+        <SubmissionPanel component={component} workflowContent={component.status === "For Revision" ? (
+          <div className="sx-flow-revision">
+            <h3>Revision feedback</h3>
+            <RecordList items={revisionFeedback} empty="No feedback recorded yet." render={item => <>
+              <FeedbackRecord item={item} />
+              {canCreateLinkedTask(item) && <button className="btn ghost small" type="button" onClick={() => setTaskDraft({componentId, feedbackId: item.id})}>Create linked task</button>}
+            </>} />
+            {revisionFeedback.length > 0 && permissions.canAccess && (
+              <details className="sx-ai-assistant" key={`${data.project?.id}-${componentId}`}>
+                <summary>AI Feedback Assistant <span className="muted">(optional)</span></summary>
+                <Assistant componentId={componentId} />
+                {remote && revisionFeedback.filter(canCreateLinkedTask).map(item => (
+                  <details className="sx-ai-feedback" key={item.id}>
+                    <summary>Suggest linked tasks: {item.text || "Feedback"}</summary>
+                    <NextActionSuggestions projectId={data.project?.id} feedback={item} existingTasks={data.tasks || []} permissions={permissions} actions={actions} />
+                  </details>
+                ))}
+              </details>
             )}
-
-
-          </Card>
-
-
-        </div>
+            {permissions.canRecordFeedback && <Link className="btn ghost small" to={sectionRoute("/dashboard/feedback/add", componentId)}>Record feedback</Link>}
+            {taskDraft && sameId(taskDraft.componentId, componentId) && canCreateSectionTask && <RevisionTaskForm key={`${componentId}-${taskDraft.feedbackId}`} permissions={permissions} fixedComponentId={componentId} fixedFeedbackId={taskDraft.feedbackId || ""} onSuccess={() => setTaskDraft(null)} onCancel={() => setTaskDraft(null)} />}
+            <h3>Revision tasks</h3>
+            <ProgressBar value={totalTasks ? Math.round(completedTasks / totalTasks * 100) : 0} />
+            <p className="muted">{completedTasks} of {totalTasks} tasks completed</p>
+            <RecordList items={tasks} empty="Create a task from the submission feedback to continue." render={task => <>
+              <div className="sx-record-main"><strong>{task.title}</strong><small className="muted">{assigneeName(task)} · Due {formatDate(task.due)} · {task.priority || "Medium"}</small>{task.feedbackId && <Link className="sx-inline-link" to={sectionRoute(`/dashboard/feedback/details?id=${encodeURIComponent(task.feedbackId)}`, componentId)}>Related feedback</Link>}</div>
+              <TaskStatusControl task={task} component={component} permissions={permissions} readOnlyContent={<StatusBadge status={task.status} />} />
+            </>} />
+          </div>
+        ) : null} />
       </section>
 
-      <section id="section-submissions">
-        <SubmissionPanel component={component} />
-      </section>
+      <div className="sx-tab-panels">
+        <GuidedPanel
+        id="section-feedback"
+        title="Feedback"
+        summary={formatOpenSummary(unresolvedFeedback, academicFeedback.length)}
+        expanded={expandedPanel === "section-feedback" || expandedPanel === "section-clarifications"}
+      >
 
-      <div className="sx-grid">
-        <div className="sx-column">
-        <section id="section-feedback">
-          <Card title="Academic feedback">
-            <p className="muted">
-              Current instructions and comments associated
-              with this section.
-            </p>
+          <Card>
 
             <RecordList
               items={academicFeedback}
               empty="No feedback yet."
               render={(item) => (
-                <FeedbackRecord item={item} />
+                <>
+                  <FeedbackRecord item={item} />
+
+                  {canCreateLinkedTask(item) && (
+                    <button
+                      type="button"
+                      className="btn ghost small"
+                      onClick={() => {
+                        setTaskDraft({
+                          componentId,
+                          feedbackId: item.id,
+                        });
+
+                        setExpandedPanel("section-tasks");
+                      }}
+                    >
+                      Create linked task
+                    </button>
+                  )}
+                </>
               )}
             />
 
@@ -513,14 +489,17 @@ export default function SectionWorkspace({
               )}
             </div>
           </Card>
-        </section>
 
-        <section id="section-clarifications">
-          <Card title="Clarifications">
-            <p className="muted">
-              Questions and responses related to this
-              section's academic requirements.
-            </p>
+      </GuidedPanel>
+
+        <GuidedPanel
+        id="section-clarifications"
+        title="Clarifications"
+        summary={formatOpenSummary(openClarifications, clarifications.length)}
+        expanded={expandedPanel === "section-feedback" || expandedPanel === "section-clarifications"}
+      >
+
+          <Card>
 
             <RecordList
               items={clarifications}
@@ -539,16 +518,33 @@ export default function SectionWorkspace({
               </Link>
             </div>
           </Card>
-        </section>
 
-        </div>
+      </GuidedPanel>
 
-        <div className="sx-column">
-        <section id="section-tasks">
-          <Card title="Next Actions">
-            <p className="muted">
-              Revision tasks associated with this section.
-            </p>
+        <GuidedPanel
+        id="section-tasks"
+        title="Next Actions"
+        summary={openTasks > 0 ? formatCount(openTasks, "remaining task") : totalTasks > 0 ? "All tasks complete" : "No tasks yet"}
+        expanded={expandedPanel === "section-tasks"}
+      >
+
+          {taskDraft &&
+            String(taskDraft.componentId) === String(componentId) &&
+            canCreateSectionTask && (
+              <RevisionTaskForm
+                key={`${componentId}-${taskDraft.feedbackId || "general"}`}
+                permissions={permissions}
+                fixedComponentId={componentId}
+                fixedFeedbackId={taskDraft.feedbackId || ""}
+                onSuccess={() => {
+                  setTaskDraft(null);
+                  setExpandedPanel("section-tasks");
+                }}
+                onCancel={() => setTaskDraft(null)}
+              />
+            )}
+
+          <Card>
 
             <RecordList
               items={tasks}
@@ -592,12 +588,33 @@ export default function SectionWorkspace({
                     )}
                   </div>
 
-                  <StatusBadge status={task.status} />
+                  <TaskStatusControl
+                    task={task}
+                    component={component}
+                    permissions={permissions}
+                    readOnlyContent={
+                      <StatusBadge status={task.status} />
+                    }
+                  />
                 </>
               )}
             />
 
             <div className="sx-actions">
+              {canCreateSectionTask && !taskDraft && (
+                <button
+                  type="button"
+                  className="btn small"
+                  onClick={() =>
+                    setTaskDraft({
+                      componentId,
+                      feedbackId: "",
+                    })
+                  }
+                >
+                  Add revision task
+                </button>
+              )}
               <Link
                 to={sectionRoute("/dashboard/team/tasks", componentId)}
                 className="btn ghost small"
@@ -608,18 +625,21 @@ export default function SectionWorkspace({
               </Link>
             </div>
           </Card>
-        </section>
 
-        <section id="section-resources">
-          <Card title="Connected files & links">
-            <p className="muted">
-              Supporting documents and references
-              associated with this section.
-            </p>
+      </GuidedPanel>
+
+        <GuidedPanel
+        id="section-resources"
+        title="Resources"
+        summary={formatCount(files.length, "connected record")}
+        expanded={expandedPanel === "section-resources"}
+      >
+
+          <Card>
 
             <RecordList
               items={files}
-              empty="No files connected yet."
+              empty="No resources connected yet."
               render={(file) => (
                 <div className="sx-record-main">
                   <strong className="sx-record-title">
@@ -643,25 +663,25 @@ export default function SectionWorkspace({
                   componentId
                 )}
               >
-                Manage files
+                Manage resource links
               </Link>
             </div>
           </Card>
-        </section>
-        </div>
+
+      </GuidedPanel>
       </div>
 
+      <GuidedPanel
+        id="section-history"
+        title="Activity & History"
+        summary={formatCount(history.length, "recorded event")}
+        expanded={expandedPanel === "section-history"}
+      >
 
-
-      <section id="section-history">
-        <Card title="Section activity & history">
-          <p className="muted">
-            Recorded changes, feedback, revisions and
-            academic review events for this section.
-          </p>
+        <Card>
 
           <RecordList
-            items={history.slice(0, 5)}
+            items={history}
             empty="No recorded section activity yet."
             render={(item) => (
               <>
@@ -699,7 +719,8 @@ export default function SectionWorkspace({
             </Link>
           </div>
         </Card>
-      </section>
+
+      </GuidedPanel>
     </div>
   );
 }
