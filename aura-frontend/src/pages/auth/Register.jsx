@@ -7,6 +7,7 @@ import auraV2Logo from "../../assets/aura_v2.png";
 import anaLogo from "../../assets/ana.png";
 
 import "./Auth.css";
+import "./AccountSecurityPreview.css";
 import PasswordInput from "./PasswordInput";
 import AccountType from "./AccountType";
 
@@ -383,6 +384,8 @@ export default function Register() {
                 : "Create Account"}
             </button>
 
+            <p className="auth-security-link"><Link to="/login?security=verify" state={{ role }}>How email verification works</Link></p>
+
             <p className="auth-switch">
               Already have an account?{" "}
               <Link to="/login" state={{ role }}>
@@ -395,3 +398,4 @@ export default function Register() {
     </div>
   );
 }
+

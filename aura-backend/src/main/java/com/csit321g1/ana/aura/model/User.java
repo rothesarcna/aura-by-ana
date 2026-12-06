@@ -1,4 +1,3 @@
-
 package com.csit321g1.ana.aura.model;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -37,4 +36,13 @@ public class User {
 
     @JsonProperty(access = JsonProperty.Access.READ_ONLY)
     private Instant passwordChangedAt;
+
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    @Column(name = "email_verified_at")
+    private Instant emailVerifiedAt;
+
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    public boolean isEmailVerified() {
+        return emailVerifiedAt != null;
+    }
 }

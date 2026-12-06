@@ -121,6 +121,7 @@ export async function updateProfile({
   fullName,
   email,
   studentId,
+  currentPassword,
 }) {
   if (!getCurrentUser()) {
     throw new Error("You must sign in first.");
@@ -131,6 +132,7 @@ export async function updateProfile({
       fullName: fullName.trim(),
       email: email.trim().toLowerCase(),
       studentId: studentId.trim(),
+      ...(currentPassword ? { currentPassword } : {}),
     });
 
     return saveSession(response.data);
@@ -189,3 +191,12 @@ export async function deleteAccount() {
     "Account deletion is not available yet."
   );
 }
+
+async function securityRequest(path, payload = {}) {
+  try { return (await api.post(`/auth/${path}`, payload)).data; }
+  catch (error) { throw new Error(errorMessage(error)); }
+}
+export const requestPasswordReset = email => securityRequest("forgot-password", { email: email.trim() });
+export const resetPassword = (token, newPassword) => securityRequest("reset-password", { token, newPassword });
+export const sendVerification = () => securityRequest("send-verification");
+export const verifyEmail = token => securityRequest("verify-email", { token });

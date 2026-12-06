@@ -10,6 +10,7 @@ import anaLogo from "../../assets/ana.png";
 import "./Auth.css";
 import PasswordInput from "./PasswordInput";
 import AccountType from "./AccountType";
+import AccountSecurityPreview from "./AccountSecurityPreview";
 
 export default function Login() {
   const navigate = useNavigate();
@@ -45,6 +46,11 @@ export default function Login() {
 
 const { login } = useAuth();
 const [submitting, setSubmitting] = useState(false);
+
+  const securityView = new URLSearchParams(location.search).get("security");
+  if (["forgot", "reset", "verify"].includes(securityView)) {
+    return <AccountSecurityPreview key={securityView} view={securityView} role={role} />;
+  }
 
   return (
     <div className="auth-layout">
@@ -174,6 +180,8 @@ const [submitting, setSubmitting] = useState(false);
                 onChange={(e) => setPassword(e.target.value)}
               />
             </div>
+
+            <p className="auth-security-link"><Link to="/login?security=forgot" state={{ role }}>Forgot password?</Link></p>
 
             <button
               type="submit"

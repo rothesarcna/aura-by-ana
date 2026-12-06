@@ -2,6 +2,8 @@ package com.csit321g1.ana.aura.service;
 
 import com.csit321g1.ana.aura.model.User;
 import com.csit321g1.ana.aura.repository.UserRepository;
+import com.csit321g1.ana.aura.repository.AccountSecurityTokenRepository;
+import com.csit321g1.ana.aura.model.AccountSecurityToken.Purpose;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -18,16 +20,19 @@ public class UserService {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
+    private final AccountSecurityTokenRepository tokenRepository;
 
     @Value("${aura.adviser-code:}")
     private String adviserSecret;
 
     public UserService(
             UserRepository userRepository,
-            PasswordEncoder passwordEncoder
+            PasswordEncoder passwordEncoder,
+            AccountSecurityTokenRepository tokenRepository
     ) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
+        this.tokenRepository = tokenRepository;
     }
 
     // ==========================================
@@ -122,7 +127,7 @@ public class UserService {
                 .toLowerCase(Locale.ROOT);
 
         User user = userRepository
-                .findByEmailIgnoreCaseOrStudentIdIgnoreCase(id, id)
+                .findLoginForUpdate(id)
                 .orElseThrow(() ->
                         new IllegalArgumentException(
                                 "Invalid email/Student ID or password."
@@ -161,10 +166,11 @@ public class UserService {
             Long userId,
             String fullName,
             String email,
-            String studentId
+            String studentId,
+            String currentPassword
     ) {
 
-        User user = getUserById(userId);
+        User user = lockedUser(userId);
 
         String cleanName = required(
                 fullName,
@@ -200,6 +206,13 @@ public class UserService {
             );
         }
 
+        if (!user.getEmail().equalsIgnoreCase(cleanEmail)) {
+            if (!passwordMatches(user, currentPassword)) {
+                throw new IllegalArgumentException("Current password is required to change your email.");
+            }
+            user.setEmailVerifiedAt(null);
+            invalidateTokens(userId);
+        }
         user.setFullName(cleanName);
         user.setEmail(cleanEmail);
         user.setStudentId(cleanStudentId);
@@ -211,13 +224,13 @@ public class UserService {
     // CHANGE PASSWORD
     // ==========================================
 
-    public void changePassword(
+    public User changePassword(
             Long userId,
             String currentPassword,
             String newPassword
     ) {
 
-        User user = getUserById(userId);
+        User user = lockedUser(userId);
 
         if (currentPassword == null
                 || currentPassword.isBlank()) {
@@ -246,13 +259,24 @@ public class UserService {
         );
 
         user.setPasswordChangedAt(Instant.now());
-
-        userRepository.save(user);
+        invalidateTokens(userId);
+        return userRepository.save(user);
     }
 
     // ==========================================
     // VALIDATION HELPERS
     // ==========================================
+
+    private User lockedUser(Long id) {
+        return userRepository.findByIdForUpdate(id).orElseThrow(() -> new IllegalArgumentException("User not found."));
+    }
+
+    private void invalidateTokens(Long id) {
+        Instant now = Instant.now();
+        for (Purpose purpose : Purpose.values()) {
+            tokenRepository.invalidateActiveTokens(id, purpose, now);
+        }
+    }
 
     private String required(
             String value,

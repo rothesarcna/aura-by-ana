@@ -1,6 +1,10 @@
 package com.csit321g1.ana.aura.config;
 
 import jakarta.servlet.http.HttpServletResponse;
+import com.csit321g1.ana.aura.repository.UserRepository;
+import com.csit321g1.ana.aura.security.SessionCredentialFilter;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
+
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -18,10 +22,13 @@ public class SecurityConfig {
 
     @Bean
     public SecurityFilterChain securityFilterChain(
-            HttpSecurity http) throws Exception {
+            HttpSecurity http, UserRepository userRepository
+    ) throws Exception {
 
         http
             .cors(Customizer.withDefaults())
+            .addFilterBefore(new SessionCredentialFilter(userRepository), AuthorizationFilter.class)
+            .headers(headers -> headers.referrerPolicy(policy -> policy.policy(org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy.NO_REFERRER)))
 
             .csrf(csrf -> csrf
                 .csrfTokenRepository(
@@ -36,13 +43,22 @@ public class SecurityConfig {
             )
 
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers(HttpMethod.OPTIONS, "/**")
+
+                .requestMatchers(
+                    HttpMethod.OPTIONS,
+                    "/**"
+                )
                 .permitAll()
 
+                // Public authentication endpoints.
+                // CSRF protection remains enabled.
                 .requestMatchers(
                     HttpMethod.POST,
                     "/api/auth/login",
-                    "/api/auth/register"
+                    "/api/auth/register",
+                    "/api/auth/forgot-password",
+                    "/api/auth/reset-password",
+                    "/api/auth/verify-email"
                 )
                 .permitAll()
 
@@ -52,11 +68,20 @@ public class SecurityConfig {
                 )
                 .permitAll()
 
+                // Verification requests require a valid session.
+                .requestMatchers(
+                    HttpMethod.POST,
+                    "/api/auth/send-verification"
+                )
+                .authenticated()
+
+                // All remaining API endpoints are protected.
                 .requestMatchers(
                     "/api/**"
                 )
                 .authenticated()
 
+                // Frontend SPA routes.
                 .requestMatchers(
                     HttpMethod.GET,
                     "/",
@@ -82,17 +107,23 @@ public class SecurityConfig {
                 .authenticated()
             )
 
-            .formLogin(AbstractHttpConfigurer::disable)
+            .formLogin(
+                AbstractHttpConfigurer::disable
+            )
 
-            .httpBasic(AbstractHttpConfigurer::disable)
+            .httpBasic(
+                AbstractHttpConfigurer::disable
+            )
 
             .exceptionHandling(errors -> errors
+
                 .authenticationEntryPoint(
                     (request, response, exception) ->
                         response.sendError(
                             HttpServletResponse.SC_UNAUTHORIZED
                         )
                 )
+
                 .accessDeniedHandler(
                     (request, response, exception) ->
                         response.sendError(
@@ -102,10 +133,15 @@ public class SecurityConfig {
             )
 
             .logout(logout -> logout
+
                 .logoutUrl("/api/auth/logout")
+
                 .invalidateHttpSession(true)
+
                 .clearAuthentication(true)
+
                 .deleteCookies("JSESSIONID")
+
                 .logoutSuccessHandler(
                     (request, response, authentication) ->
                         response.setStatus(

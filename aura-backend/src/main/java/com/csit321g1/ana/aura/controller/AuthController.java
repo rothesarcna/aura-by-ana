@@ -1,6 +1,7 @@
 package com.csit321g1.ana.aura.controller;
 
 import com.csit321g1.ana.aura.model.User;
+import com.csit321g1.ana.aura.security.SessionCredential;
 import com.csit321g1.ana.aura.service.UserService;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -59,7 +60,8 @@ public class AuthController {
     public record ProfileRequest(
             String fullName,
             String email,
-            String studentId
+            String studentId,
+            String currentPassword
     ) {}
 
     public record PasswordRequest(
@@ -200,6 +202,7 @@ public class AuthController {
 
             request.getSession(true);
             request.changeSessionId();
+            SessionCredential.bind(request.getSession(), user);
 
             Authentication authentication =
                     UsernamePasswordAuthenticationToken
@@ -288,7 +291,8 @@ public class AuthController {
                     userId,
                     payload.fullName(),
                     payload.email(),
-                    payload.studentId()
+                    payload.studentId(),
+                    payload.currentPassword()
             );
 
             return ResponseEntity.ok(updatedUser);
@@ -315,18 +319,20 @@ public class AuthController {
     @PutMapping("/change-password")
     public ResponseEntity<?> changePassword(
             @RequestBody PasswordRequest payload,
-            Authentication authentication
+            Authentication authentication,
+            HttpServletRequest request
     ) {
 
         try {
 
             Long userId = authenticatedId(authentication);
 
-            userService.changePassword(
+            User updatedUser = userService.changePassword(
                     userId,
                     payload.currentPassword(),
                     payload.newPassword()
             );
+            SessionCredential.bind(request.getSession(false), updatedUser);
 
             return ResponseEntity.ok(Map.of(
                     "message",
