@@ -38,6 +38,10 @@ public interface UserRepository
     );
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT u FROM User u WHERE LOWER(u.email) = :identifier OR LOWER(u.studentId) = :identifier")
+    Optional<User> findLoginForUpdate(@Param("identifier") String identifier);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
         SELECT u FROM User u
         WHERE LOWER(u.email) = LOWER(:email)

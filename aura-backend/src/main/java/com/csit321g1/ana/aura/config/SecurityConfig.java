@@ -1,6 +1,9 @@
 package com.csit321g1.ana.aura.config;
 
 import jakarta.servlet.http.HttpServletResponse;
+import com.csit321g1.ana.aura.repository.UserRepository;
+import com.csit321g1.ana.aura.security.SessionCredentialFilter;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -19,11 +22,13 @@ public class SecurityConfig {
 
     @Bean
     public SecurityFilterChain securityFilterChain(
-            HttpSecurity http
+            HttpSecurity http, UserRepository userRepository
     ) throws Exception {
 
         http
             .cors(Customizer.withDefaults())
+            .addFilterBefore(new SessionCredentialFilter(userRepository), AuthorizationFilter.class)
+            .headers(headers -> headers.referrerPolicy(policy -> policy.policy(org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy.NO_REFERRER)))
 
             .csrf(csrf -> csrf
                 .csrfTokenRepository(
