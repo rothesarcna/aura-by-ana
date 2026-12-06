@@ -1,26 +1,43 @@
 package com.csit321g1.ana.aura.controller;
 
 import com.csit321g1.ana.aura.service.AccountSecurityService;
+import com.csit321g1.ana.aura.service.SecurityRateLimiter;
+
+import jakarta.servlet.http.HttpServletRequest;
 
 import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.Duration;
 import java.util.Map;
 
 @RestController
 @RequestMapping("/api/auth")
 public class AccountSecurityController {
 
+    private static final Duration RATE_WINDOW =
+            Duration.ofMinutes(15);
+
     private final AccountSecurityService securityService;
 
+    private final SecurityRateLimiter rateLimiter;
+
     public AccountSecurityController(
-            AccountSecurityService securityService
+            AccountSecurityService securityService,
+            SecurityRateLimiter rateLimiter
     ) {
+
         this.securityService = securityService;
+        this.rateLimiter = rateLimiter;
     }
+
+    // ==========================================
+    // REQUEST DTOs
+    // ==========================================
 
     public record ForgotPasswordRequest(
             String email
@@ -41,8 +58,21 @@ public class AccountSecurityController {
 
     @PostMapping("/forgot-password")
     public ResponseEntity<?> forgotPassword(
-            @RequestBody ForgotPasswordRequest payload
+            @RequestBody ForgotPasswordRequest payload,
+            HttpServletRequest request
     ) {
+
+        SecurityRateLimiter.Decision decision =
+                rateLimiter.check(
+                        "forgot-password",
+                        clientIdentifier(request),
+                        5,
+                        RATE_WINDOW
+                );
+
+        if (!decision.allowed()) {
+            return tooManyRequests(decision);
+        }
 
         try {
 
@@ -50,7 +80,6 @@ public class AccountSecurityController {
                     payload.email()
             );
 
-            // Do not reveal whether an account exists.
             return success(
                     "If an eligible account exists for this "
                     + "email address, a password reset link "
@@ -69,8 +98,21 @@ public class AccountSecurityController {
 
     @PostMapping("/reset-password")
     public ResponseEntity<?> resetPassword(
-            @RequestBody ResetPasswordRequest payload
+            @RequestBody ResetPasswordRequest payload,
+            HttpServletRequest request
     ) {
+
+        SecurityRateLimiter.Decision decision =
+                rateLimiter.check(
+                        "reset-password",
+                        clientIdentifier(request),
+                        10,
+                        RATE_WINDOW
+                );
+
+        if (!decision.allowed()) {
+            return tooManyRequests(decision);
+        }
 
         try {
 
@@ -117,7 +159,21 @@ public class AccountSecurityController {
                     authentication.getName()
             );
 
-            securityService.requestEmailVerification(userId);
+            SecurityRateLimiter.Decision decision =
+                    rateLimiter.check(
+                            "send-verification",
+                            String.valueOf(userId),
+                            3,
+                            RATE_WINDOW
+                    );
+
+            if (!decision.allowed()) {
+                return tooManyRequests(decision);
+            }
+
+            securityService.requestEmailVerification(
+                    userId
+            );
 
             return success(
                     "Verification request processed. "
@@ -147,8 +203,21 @@ public class AccountSecurityController {
 
     @PostMapping("/verify-email")
     public ResponseEntity<?> verifyEmail(
-            @RequestBody VerifyEmailRequest payload
+            @RequestBody VerifyEmailRequest payload,
+            HttpServletRequest request
     ) {
+
+        SecurityRateLimiter.Decision decision =
+                rateLimiter.check(
+                        "verify-email",
+                        clientIdentifier(request),
+                        10,
+                        RATE_WINDOW
+                );
+
+        if (!decision.allowed()) {
+            return tooManyRequests(decision);
+        }
 
         try {
 
@@ -164,6 +233,21 @@ public class AccountSecurityController {
 
             return badRequest(exception.getMessage());
         }
+    }
+
+    // ==========================================
+    // CLIENT IDENTIFICATION
+    // ==========================================
+
+    private String clientIdentifier(
+            HttpServletRequest request
+    ) {
+
+        String address = request.getRemoteAddr();
+
+        return address == null || address.isBlank()
+                ? "unknown"
+                : address;
     }
 
     // ==========================================
@@ -187,6 +271,27 @@ public class AccountSecurityController {
                 .body(Map.of(
                         "error",
                         message
+                ));
+    }
+
+    private ResponseEntity<?> tooManyRequests(
+            SecurityRateLimiter.Decision decision
+    ) {
+
+        return ResponseEntity
+                .status(HttpStatus.TOO_MANY_REQUESTS)
+                .cacheControl(CacheControl.noStore())
+                .header(
+                        HttpHeaders.RETRY_AFTER,
+                        String.valueOf(
+                                decision.retryAfterSeconds()
+                        )
+                )
+                .body(Map.of(
+                        "error",
+                        "Too many requests. Please try again later.",
+                        "retryAfterSeconds",
+                        decision.retryAfterSeconds()
                 ));
     }
 }
