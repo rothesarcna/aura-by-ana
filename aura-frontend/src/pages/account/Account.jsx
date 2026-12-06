@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { useProject } from "../../context/ProjectContext";
 import { useAuth } from "../../context/AuthContext";
-import { changePassword, updateProfile } from "../../services/authService";
+import { changePassword, updateProfile, sendVerification } from "../../services/authService";
 import { formatDate } from "../../components/ui";
 import { Card } from "../../components/ui";
 
@@ -9,6 +9,14 @@ export default function Account({ view }) {
   const { selectedProject } = useProject();
   const { user, refreshUser } = useAuth();
   const [busy, setBusy] = useState(false);
+  const [emailPassword, setEmailPassword] = useState("");
+  const requestVerification = async () => {
+    if (busy) return;
+    setBusy(true); setMsg(null);
+    try { const result = await sendVerification(); setMsg({type: "success", text: result.message}); }
+    catch (err) { setMsg({type: "error", text: err.message}); }
+    finally { setBusy(false); }
+  };
 
   // Split fullName into parts for the granular first, middle, last name inputs
   const nameParts = (user?.fullName ?? "").trim().split(" ");
@@ -58,9 +66,11 @@ export default function Account({ view }) {
       await updateProfile({
         fullName: combinedFullName,
         email: form.email.trim(),
-        studentId: form.studentId.trim()
+        studentId: form.studentId.trim(),
+        currentPassword: emailPassword
       });
       await refreshUser();
+      setEmailPassword("");
       setMsg({ type: "success", text: "Profile updated successfully." });
     } catch (err) {
       setMsg({ type: "error", text: err.message });
@@ -98,13 +108,18 @@ export default function Account({ view }) {
       <Card title="Your profile">
         <dl className="meta-grid">
           <div><dt>Full name</dt><dd>{user?.fullName || "User Name"}</dd></div>
-          <div><dt>Student ID</dt><dd>{user?.studentId || "—"}</dd></div>
-          <div><dt>Email</dt><dd>{user?.email || "—"}</dd></div>
-          <div><dt>Course / Program</dt><dd>{user?.course || "—"}</dd></div>
+          <div><dt>Student ID</dt><dd>{user?.studentId || "â€”"}</dd></div>
+          <div><dt>Email</dt><dd>{user?.email || "â€”"}</dd></div>
+          <div><dt>Course / Program</dt><dd>{user?.course || "â€”"}</dd></div>
           <div><dt>Role</dt><dd className="cap">{user?.role || "Student"}</dd></div>
         </dl>
       </Card>
 
+      <Card title="Email verification">
+        <p>{user?.emailVerified ? "Your email is verified." : "Verify your email to enable password recovery."}</p>
+        {!user?.emailVerified && <button type="button" className="btn small" disabled={busy} onClick={requestVerification}>Send verification email</button>}
+        <button type="button" className="btn small" disabled={busy} onClick={async () => { try { await refreshUser(); } catch (err) { setMsg({type:"error",text:err.message}); } }}>Refresh status</button>
+      </Card>
       <div className="grid-2">
         <div className="stack">
           <Card title="Personal information">
@@ -134,6 +149,7 @@ export default function Account({ view }) {
                   <input type="text" value={form.studentId} onChange={(e) => setForm({ ...form, studentId: e.target.value })} />
                 </label>
               </div>
+              {form.email.trim().toLowerCase() !== (user?.email || "").toLowerCase() && <label>Confirm current password to change email<input type="password" autoComplete="current-password" required value={emailPassword} onChange={e => setEmailPassword(e.target.value)} /></label>}
               <div>
                 <button className="btn small" type="submit" disabled={busy}>Save changes</button>
               </div>
@@ -162,7 +178,7 @@ export default function Account({ view }) {
                 <button className="btn small" type="submit" disabled={busy}>Change password</button>
               </div>
               <small className="muted">
-                Last changed: {user?.passwordChangedAt ? formatDate(user.passwordChangedAt) : "—"}
+                Last changed: {user?.passwordChangedAt ? formatDate(user.passwordChangedAt) : "â€”"}
               </small>
             </form>
           </Card>
@@ -174,7 +190,7 @@ export default function Account({ view }) {
               <div>
                 <dt className="field-label">Project &amp; Group</dt>
                 <dd className="field-value">
-                  {selectedProject ? `${selectedProject.title} – ${selectedProject.subjectSection}` : "No Project Selected"}
+                  {selectedProject ? `${selectedProject.title} â€“ ${selectedProject.subjectSection}` : "No Project Selected"}
                 </dd>
               </div>
               <div>
@@ -187,7 +203,7 @@ export default function Account({ view }) {
                       ))}
                     </ul>
                   ) : (
-                    <span>{user?.fullName || "—"}</span>
+                    <span>{user?.fullName || "â€”"}</span>
                   )}
                 </dd>
               </div>
@@ -210,3 +226,4 @@ export default function Account({ view }) {
     </div>
   );
 }
+

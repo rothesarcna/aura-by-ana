@@ -1,29 +1,45 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
+import { requestPasswordReset, resetPassword, verifyEmail } from "../../services/authService";
 import auraLogo from "../../assets/aura.png";
 import anaLogo from "../../assets/ana.png";
 import "./Auth.css";
 import "./AccountSecurityPreview.css";
 
 export default function AccountSecurityPreview({ view, role }) {
+  const location = useLocation();
+  const token = new URLSearchParams(location.search).get("token") || "";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [message, setMessage] = useState("");
+  const [error, setError] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
   const reset = view === "reset";
   const verify = view === "verify";
   const title = reset ? "Reset password" : verify ? "Verify your email" : "Forgot password?";
-  function submit(event) {
+  const validToken = /^[A-Za-z0-9_-]{43}$/.test(token);
+  async function submit(event) {
     event.preventDefault();
-    if (reset) {
-      if (password.length < 8) return setMessage("Use at least 8 characters.");
-      if (password !== confirm) return setMessage("Passwords do not match.");
-      setPassword(""); setConfirm("");
-      setMessage("Validation passed. No password was changed; secure reset is not enabled.");
-    } else {
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return setMessage("Enter a valid email address.");
-      setMessage("Email format is valid. No email was sent; email delivery is not enabled.");
-    }
+    if (busy || done) return;
+    setBusy(true); setError(false); setMessage("");
+    try {
+      let result;
+      if (reset) {
+        if (!validToken) throw new Error("Open the reset link from your email.");
+        if (password.length < 8 || new TextEncoder().encode(password).length > 72) throw new Error("Use at least 8 characters and at most 72 UTF-8 bytes.");
+        if (password !== confirm) throw new Error("Passwords do not match.");
+        result = await resetPassword(token, password);
+      } else if (verify) {
+        if (!validToken) throw new Error("Open the verification link from your email.");
+        result = await verifyEmail(token);
+      } else {
+        result = await requestPasswordReset(email);
+      }
+      setMessage(result.message); setDone(true); setPassword(""); setConfirm("");
+    } catch (err) { setError(true); setMessage(err.message); }
+    finally { setBusy(false); }
   }
   return (
     <div className="auth-layout">
@@ -32,17 +48,20 @@ export default function AccountSecurityPreview({ view, role }) {
         <Link className="nav-link" to="/login" state={{ role }}>Back to login</Link>
       </header>
       <main className="auth-security-body">
-        <form className="auth-card auth-security-card" onSubmit={submit} noValidate>
-          <div className="auth-card-header"><img src={auraLogo} alt="AURA Logo" className="auth-card-logo" /><h2>{title}</h2><p className="auth-card-sub">Account security preview</p></div>
-          <p className="auth-security-notice">This is an interface preview. Email delivery, password recovery and email ownership verification are not enabled. Use sample information only.</p>
-          {reset ? <>
-            <div className="auth-field"><label htmlFor="preview-password">Sample new password</label><input id="preview-password" type="password" autoComplete="off" value={password} onChange={e => {setPassword(e.target.value); setMessage("");}} /></div>
-            <div className="auth-field"><label htmlFor="preview-confirm">Confirm sample password</label><input id="preview-confirm" type="password" autoComplete="off" value={confirm} onChange={e => {setConfirm(e.target.value); setMessage("");}} /></div>
-          </> : <div className="auth-field"><label htmlFor="preview-email">Sample email address</label><input id="preview-email" type="email" autoComplete="off" placeholder="you@example.com" value={email} onChange={e => {setEmail(e.target.value); setMessage("");}} /></div>}
-          <button className="auth-btn" type="submit">{reset ? "Check sample passwords" : "Check email format"}</button>
-          {message && <p role="status" className="auth-security-notice">{message}</p>}
-          {!reset && !verify && <p className="auth-switch"><Link to="/login?security=reset" state={{ role }}>Preview reset password screen</Link></p>}
-          <p className="auth-switch"><Link to={verify ? "/register" : "/login"} state={{ role }}>{verify ? "Back to registration" : "Back to login"}</Link></p>
+        <form className="auth-card auth-security-card" onSubmit={submit}>
+          <div className="auth-card-header"><img src={auraLogo} alt="AURA Logo" className="auth-card-logo" /><h2>{title}</h2><p className="auth-card-sub">Account security</p></div>
+          {!done && <>
+            <p className="auth-security-notice">{reset ? "Choose a new password using your email reset link." : verify ? "Sign in and request a verification email from your account settings. Then open the link in your inbox." : "Password recovery is available for verified email addresses."}</p>
+            {reset && validToken && <>
+              <div className="auth-field"><label htmlFor="reset-password">New password</label><input id="reset-password" type="password" autoComplete="new-password" required minLength={8} value={password} onChange={e => setPassword(e.target.value)} /></div>
+              <div className="auth-field"><label htmlFor="reset-confirm">Confirm password</label><input id="reset-confirm" type="password" autoComplete="new-password" required value={confirm} onChange={e => setConfirm(e.target.value)} /></div>
+            </>}
+            {!reset && !verify && <div className="auth-field"><label htmlFor="recovery-email">Email address</label><input id="recovery-email" type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} /></div>}
+            {(!reset && !verify || validToken) && <button className="auth-btn" type="submit" disabled={busy}>{busy ? "Please wait..." : reset ? "Reset password" : verify ? "Verify email" : "Send reset link"}</button>}
+            {reset && !validToken && <p className="auth-switch"><Link to="/login?security=forgot">Request a reset link</Link></p>}
+          </>}
+          {message && <p role={error ? "alert" : "status"} className="auth-security-notice">{message}</p>}
+          <p className="auth-switch"><Link to="/login" state={{ role }}>Back to login</Link></p>
         </form>
       </main>
     </div>

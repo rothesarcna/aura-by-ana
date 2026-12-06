@@ -384,7 +384,7 @@ export default function Register() {
                 : "Create Account"}
             </button>
 
-            <p className="auth-security-link"><Link to="/login?security=verify" state={{ role }}>Email verification (preview)</Link></p>
+            <p className="auth-security-link"><Link to="/login?security=verify" state={{ role }}>How email verification works</Link></p>
 
             <p className="auth-switch">
               Already have an account?{" "}
@@ -398,3 +398,4 @@ export default function Register() {
     </div>
   );
 }
+

@@ -5,6 +5,7 @@ import {
   Routes,
   Route,
   Navigate,
+  useLocation,
 } from "react-router-dom";
 
 import SectionPage, {
@@ -126,6 +127,8 @@ function ProtectedRoute({ children }) {
 ========================================== */
 
 function PublicRoute({ children }) {
+  const location = useLocation();
+  const security = new URLSearchParams(location.search).get("security");
   const {
     isAuthenticated,
     loading,
@@ -138,6 +141,8 @@ function PublicRoute({ children }) {
       />
     );
   }
+
+  if (location.pathname === "/login" && ["forgot", "reset", "verify"].includes(security)) return children;
 
   return isAuthenticated
     ? <Navigate to="/dashboard" replace />
