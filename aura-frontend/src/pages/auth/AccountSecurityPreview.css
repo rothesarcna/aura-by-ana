@@ -1,0 +1,7 @@
+/* Account security previews use the existing AURA authentication styles. */
+.auth-security-body { flex: 1; display: grid; place-items: center; padding: 32px 16px; }
+.auth-security-card { width: 100%; max-width: 460px; }
+.auth-security-notice { padding: 12px 14px; border: 1px solid #cbd5e1; border-radius: 8px; background: #f1f5f9; color: #334155; font-size: 13px; line-height: 1.6; }
+.auth-security-link { text-align: right; margin: 4px 0 12px; font-size: 13px; }
+.auth-security-link a { color: #0a5ab3; font-weight: 600; text-decoration: none; }
+.auth-security-link a:hover { text-decoration: underline; }
